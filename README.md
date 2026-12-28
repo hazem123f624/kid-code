@@ -37,6 +37,7 @@ Each online player asks for news about once a second, which counts against the U
 ## Before children use it
 
 - The free Groq limits are small and shared by every visitor. Check yours in the Groq console.
+- Each new game is tested before the child gets it: a second AI request, so it takes longer and uses more of the limit. When the AI is busy, the game is handed over unchecked and the app says so. No test catches every bug.
 - Follow the child privacy laws where you launch (COPPA in the US) and keep the "For grown-ups" page accurate.
 - No filter is perfect. Try it yourself first and keep an adult nearby.
 
@@ -46,6 +47,7 @@ Each online player asks for news about once a second, which counts against the U
 |---|---|
 | `lib/ai.ts` | Provider and models |
 | `lib/prompts.ts` | Instructions for the AI |
+| `lib/playtest.ts` | Plays each new game unseen, then has the AI review and repair it |
 | `lib/explain.ts` | Adds comments to any line the AI left unexplained |
 | `lib/safety.ts` | Word and personal-detail filter |
 | `lib/sandbox.ts` | Locks down the game frame and stops endless loops |

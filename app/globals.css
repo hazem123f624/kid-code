@@ -37,6 +37,7 @@ button {
 }
 button:focus-visible,
 input:focus-visible,
+textarea:focus-visible,
 a:focus-visible {
   outline: 3px solid #f59e0b;
   outline-offset: 2px;
@@ -65,10 +66,22 @@ a:focus-visible {
   @apply text-xl font-black;
 }
 .prompt-row {
-  @apply flex flex-wrap gap-2;
+  @apply flex flex-wrap items-start gap-2;
 }
-.prompt input {
-  @apply min-w-0 flex-1 basis-64 rounded-2xl border-4 border-violet-300 px-4 py-3 text-lg;
+.prompt textarea {
+  @apply min-w-0 flex-1 basis-64 resize-none rounded-2xl border-4 border-violet-300 px-4 py-3 text-lg;
+}
+/* The unseen test run. It must stay on screen or the browser pauses its animations. */
+.playtest {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 640px;
+  height: 420px;
+  max-width: 100vw;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
 }
 .ideas {
   @apply flex flex-wrap gap-2;

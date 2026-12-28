@@ -1,10 +1,12 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { estimateTokens, outputBudget, TooBig } from "@/lib/ai";
+import { estimateTokens, outputBudget, saysSafe, TooBig } from "@/lib/ai";
 import { applyEdits, extractHtml, parseEdits } from "@/lib/edits";
 import { FAKE_GAME, fakeEdit } from "@/lib/fake";
 import { stripComments } from "@/lib/comments";
-import { changeRequest, CHANGE_PROMPT } from "@/lib/prompts";
+import { changeRequest, CHANGE_PROMPT, NEW_GAME_PROMPT } from "@/lib/prompts";
+import { TESTER } from "@/lib/playtest";
+import { LIMITS } from "@/lib/protocol";
 import { createRoom, joinRoom, readRoom, shareState } from "@/lib/rooms";
 import { checkRequest, hasBadWords } from "@/lib/safety";
 import { guardLoops, onlinePlayers, wrapGame } from "@/lib/sandbox";
@@ -82,11 +84,21 @@ describe("starters", () => {
       for (const script of scripts(starter(id))) expect(() => new Function(script), id).not.toThrow();
     }
   });
+  it("leaves room for a new game after the longest request", () => {
+    const messages = [
+      { role: "system" as const, content: NEW_GAME_PROMPT },
+      { role: "user" as const, content: "x".repeat(LIMITS.prompt) },
+    ];
+    expect(outputBudget(messages, "new")).toBeGreaterThan(4000);
+  });
+  it("sees a pasted heading as a new game", () => {
+    expect(wantsNewGame("# Build a Complete 3D Soccer Game\n\nAct as a developer.")).toBe(true);
+  });
   it("leaves room to change any starter on the free plan", () => {
     for (const { id } of STARTERS) {
       const messages = [
         { role: "system" as const, content: CHANGE_PROMPT },
-        { role: "user" as const, content: changeRequest(starter(id), "x".repeat(300)) },
+        { role: "user" as const, content: changeRequest(starter(id), "x".repeat(LIMITS.prompt)) },
       ];
       expect(outputBudget(messages, "edit"), id).toBeGreaterThan(1200);
     }
@@ -94,7 +106,21 @@ describe("starters", () => {
   });
 });
 
+describe("safety model answers", () => {
+  it("only lets a clear SAFE through", () => {
+    for (const reply of ["SAFE", "safe.", "**Answer: SAFE**", "Answer: Safe\n"]) expect(saysSafe(reply), reply).toBe(true);
+    for (const reply of ["UNSAFE", "**Answer: UNSAFE**", "", "not safe", "SAFE? No, UNSAFE", "safely refused"]) {
+      expect(saysSafe(reply), reply).toBe(false);
+    }
+  });
+});
+
 describe("sandbox", () => {
+  it("adds the unseen tester only when asked, and it is valid code", () => {
+    expect(() => new Function(TESTER)).not.toThrow();
+    expect(wrapGame("<p>hi</p>", null, TESTER)).toContain('type: "tested"');
+    expect(wrapGame("<p>hi</p>")).not.toContain('type: "tested"');
+  });
   const stuck = (code: string) => {
     let clock = 0;
     const tick = () => {

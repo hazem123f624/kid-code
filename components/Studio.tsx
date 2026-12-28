@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { requestBuild } from "@/lib/build-client";
 import { MESSAGES, type BuildRequest } from "@/lib/protocol";
+import { testAndRepair } from "@/lib/playtest";
 import { hostRoom, joinRoom, type Room } from "@/lib/room-client";
 import { onlinePlayers } from "@/lib/sandbox";
 import { findBase, matchStarter, wantsNewGame, type Starter } from "@/lib/starters";
@@ -11,6 +12,9 @@ import { CodePanel } from "./CodePanel";
 import { GameWindow } from "./GameWindow";
 import { PromptBox } from "./PromptBox";
 import { StarterShelf } from "./StarterShelf";
+
+/** A short name for "My games": the first line, without any "#" signs. */
+const titleFrom = (prompt: string) => prompt.replace(/^[#*\s]+/, "").split("\n")[0].slice(0, 30);
 
 export function Studio() {
   const [project, setProject] = useState<SavedGame | null>(null);
@@ -55,6 +59,18 @@ export function Studio() {
     if (game) open(game);
   }
 
+  /** Saves and starts what the robot made. Without `current` it is a new game. */
+  function keep(code: string, title: string, current: SavedGame | null) {
+    const next = {
+      id: current?.id ?? crypto.randomUUID(),
+      title,
+      code,
+      base: current?.base,
+    };
+    saveGame(next);
+    open(next);
+  }
+
   async function build(body: BuildRequest, title: string, current: SavedGame | null) {
     if (!takeTurn()) {
       setNotice("You used all your robot turns for today! Play a game and come back tomorrow. 🌙");
@@ -68,6 +84,7 @@ export function Studio() {
 
     let typed = "";
     let shown = 0;
+    let made = ""; // a brand new game, waiting to be tested
     try {
       await requestBuild(
         body,
@@ -88,21 +105,28 @@ export function Studio() {
               setDraft(typed);
             }
           } else if (event.type === "done") {
-            const fresh = body.action === "new" || !current;
-            const next = {
-              id: fresh ? crypto.randomUUID() : current.id,
-              title,
-              code: event.code,
-              base: fresh ? undefined : current.base,
-            };
-            saveGame(next);
-            open(next);
+            if (body.action === "new") made = event.code;
+            else keep(event.code, title, current);
           } else {
             setNotice(event.message);
           }
         },
         controller.signal,
       );
+      if (made) {
+        setDraft(made);
+        const tested = await testAndRepair(body.prompt, made, controller.signal, setStatus);
+        keep(tested.code, title, null);
+        setNotice(
+          tested.left
+            ? "The test still found a problem 🐞 Tell the robot what looks wrong!"
+            : tested.repaired
+              ? "The robot tested your game and repaired something 🔧 Tell it if anything is still broken!"
+              : tested.checked
+                ? "The robot tested your game ✅ Tell it if anything is broken!"
+                : "The robot could not double-check this one. Tell it if something is broken!",
+        );
+      }
     } catch {
       if (!controller.signal.aborted) setNotice(MESSAGES.oops);
     } finally {
@@ -126,9 +150,9 @@ export function Studio() {
       const game = await loadStarter(base);
       if (!game) return;
       open(game);
-      return build({ action: "change", prompt, code: game.code }, prompt.slice(0, 30), game);
+      return build({ action: "change", prompt, code: game.code }, titleFrom(prompt), game);
     }
-    if (starting) return build({ action: "new", prompt }, prompt.slice(0, 30), null);
+    if (starting) return build({ action: "new", prompt }, titleFrom(prompt), null);
     return build({ action: "change", prompt, code: project.code }, project.title, project);
   }
 

@@ -150,7 +150,8 @@ export function onlinePlayers(html: string): number {
   return players >= 2 && players <= 4 ? players : 0;
 }
 
-export function wrapGame(html: string, seat: Seat = null): string {
+/** `tester` is an extra script for the unseen test run (see playtest.ts). */
+export function wrapGame(html: string, seat: Seat = null, tester = ""): string {
   const guarded = html.replace(SCRIPT_TAG, (whole, open, attrs, body, close) => {
     const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase();
     const isJs = !type || type === "module" || type.includes("javascript");
@@ -162,7 +163,10 @@ export function wrapGame(html: string, seat: Seat = null): string {
     `<meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}">` +
+    // Lets a canvas shrink to make room for the buttons under it.
+    `<style>canvas{min-height:0;min-width:0}</style>` +
     `<script>${runtime(seat)}</script>` +
+    (tester && `<script>${tester}</script>`) +
     guarded.replace(/^\s*<!doctype[^>]*>/i, "")
   );
 }

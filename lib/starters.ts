@@ -63,9 +63,9 @@ export function matchStarter(prompt: string): Starter | undefined {
  * open. "Add a button to restart the game" must not throw their game away.
  */
 export function wantsNewGame(prompt: string): boolean {
-  return /^\s*(?:please |can you |could you )?(?:(?:make|build|create|i want|i would like)(?: me| us)? )?(?:a |an |another )(?:[\w-]+ ){0,4}?game\b(?! (?:over|button|screen|menu))/i.test(
+  return /^[\s#*]*(?:please |can you |could you )?(?:(?:make|build|create|i want|i would like)(?: me| us)? )?(?:a |an |another )(?:[\w-]+ ){0,4}?game\b(?! (?:over|button|screen|menu))/i.test(
     prompt,
-  ) || /^\s*(?:make |build |start )?(?:a )?new game\b/i.test(prompt);
+  ) || /^[\s#*]*(?:make |build |start )?(?:a )?new game\b/i.test(prompt);
 }
 
 /**

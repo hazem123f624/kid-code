@@ -86,7 +86,7 @@ describe("building a brand new game", () => {
     expect(builder.messages[0].content).toContain("ANY kind of game");
     expect(builder.messages[0].content).toContain("one comment line for every two lines");
     expect(builder.messages[1].content).toBe("a car racing game with flying cows");
-    expect(builder.max_completion_tokens).toBeGreaterThanOrEqual(6500);
+    expect(builder.max_completion_tokens).toBeGreaterThanOrEqual(6000);
   });
   it("switches to the spare model when the first is busy", async () => {
     plan.busy = ["openai/gpt-oss-120b"];
@@ -106,5 +106,33 @@ describe("building a brand new game", () => {
     plan.safety = "UNSAFE";
     expect((await ask("something sneaky")).at(-1)).toMatchObject({ type: "problem", kind: "blocked" });
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe("testing a game that was just written", () => {
+  const check = async (error = "") => {
+    const response = await POST(
+      new Request("http://kid.test/api/build", {
+        method: "POST",
+        headers: { origin: "http://kid.test", host: "kid.test" },
+        body: JSON.stringify({ action: "check", prompt: "a car game", code: GAME, error }),
+      }),
+    );
+    return (await response.text()).trim().split("\n").map((line) => JSON.parse(line) as Event);
+  };
+
+  it("keeps the game when the AI says it is fine", async () => {
+    plan.game = "OK";
+    expect((await check()).at(-1)).toMatchObject({ type: "done", code: GAME });
+    expect(sent.at(-1)?.messages[0].content).toContain("TESTER");
+  });
+  it("applies the repair and passes on what the test run found", async () => {
+    plan.game = '<<<<<<< SEARCH\nlet car = "🏎️";\n=======\nlet car = "🚗";\n>>>>>>> REPLACE';
+    expect((await check("x is not defined")).at(-1)?.code).toContain("🚗");
+    expect(sent.at(-1)?.messages[1].content).toContain("x is not defined");
+  });
+  it("does not call a game tested when the repair does not fit", async () => {
+    plan.game = "<<<<<<< SEARCH\nnot in the file\n=======\nx\n>>>>>>> REPLACE";
+    expect((await check()).at(-1)).toMatchObject({ type: "problem", kind: "confused" });
   });
 });

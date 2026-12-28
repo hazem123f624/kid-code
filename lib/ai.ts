@@ -39,6 +39,12 @@ export function outputBudget(messages: ChatMessage[], mode: "new" | "edit"): num
 const isLimit = (error: unknown) =>
   error instanceof Groq.APIError && (error.status === 429 || error.status === 413);
 
+/**
+ * Anything other than a clear SAFE counts as unsafe. The model sometimes writes
+ * "**Answer: SAFE**" instead of the one word, which is still a clear SAFE.
+ */
+export const saysSafe = (reply: string) => /^\W*(answer\W+)?safe\W*$/i.test(reply);
+
 export async function isSafe(text: string): Promise<boolean> {
   try {
     const reply = await client().chat.completions.create({
@@ -52,8 +58,7 @@ export async function isSafe(text: string): Promise<boolean> {
       max_completion_tokens: 300,
       temperature: 0,
     });
-    // Anything other than a clear SAFE counts as unsafe.
-    return /^\W*safe\b/i.test(reply.choices[0]?.message.content ?? "");
+    return saysSafe(reply.choices[0]?.message.content ?? "");
   } catch (error) {
     if (isLimit(error)) throw new Resting();
     throw error;

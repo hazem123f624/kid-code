@@ -23,7 +23,7 @@ export default function GrownUps() {
         <h2>What happens to what a child types</h2>
         <ul>
           <li>
-            The request, and the game code when changing a game, is sent to{" "}
+            The request, and the game code when testing or changing a game, is sent to{" "}
             <a href="https://groq.com/privacy-policy" rel="noreferrer" target="_blank">
               Groq
             </a>

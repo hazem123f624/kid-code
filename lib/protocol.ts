@@ -1,9 +1,10 @@
 /** What the browser and /api/build say to each other. */
 
-export const LIMITS = { prompt: 300, code: 40_000, error: 200 };
+export const LIMITS = { prompt: 5_000, code: 40_000, error: 400 };
 
 export type BuildRequest = {
-  action: "new" | "change" | "fix";
+  /** "check" asks the AI to review a game it has just written. */
+  action: "new" | "change" | "fix" | "check";
   prompt: string;
   code?: string;
   error?: string;
