@@ -1,0 +1,177 @@
+<!doctype html>
+<html>
+<!-- The "head" holds facts about the page that you do not see on screen. -->
+<head>
+<meta charset="utf-8">
+<!-- This line says 2 friends can play online. -->
+<meta name="kidcode-players" content="2">
+<!-- The title is the name of the game. -->
+<title>Tic-Tac-Toe</title>
+<!-- "style" is where we say how everything looks. This language is called CSS. -->
+<style>
+  /* CSS paints the page: colors, sizes and shapes. */
+  /* "body" means the whole page. We stack things in a column, in the middle. */
+  /* The background color is written as a code: #005f73 is a deep sea blue. */
+  body { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 10px; background: #005f73;
+         color: white; font-family: system-ui, sans-serif; text-align: center; }
+  /* --s is the size of one square. */
+  /* The board is a grid, like a table with 3 columns. */
+  #board { --s: calc(min(90vw, 100vh - 140px) / 3.2); display: grid;
+           grid-template-columns: repeat(3, var(--s)); gap: 8px; }
+  /* Every square is a button, so you can tap it. */
+  #board button { width: var(--s); height: var(--s); font-size: calc(var(--s) * 0.55);
+                  border: 0; border-radius: 18px; background: #e9f5f9; cursor: pointer; }
+  /* Squares in a winning line turn yellow. */
+  #board .win { background: #ffd166; }
+  /* The message above the board. */
+  #status { font-size: 20px; font-weight: bold; }
+  /* The two yellow buttons under the board. */
+  .bar button { font: bold 14px system-ui; border: 0; border-radius: 20px; padding: 8px 14px;
+                margin: 0 3px; cursor: pointer; background: #ffd166; }
+</style>
+</head>
+<!-- Everything inside "body" is what you can see. -->
+<body>
+<!-- HTML is the skeleton of the page. -->
+<!-- A "div" is an empty box. JavaScript will write the message inside it. -->
+<div id="status"></div>
+<!-- This empty box will be filled with 9 squares. -->
+<div id="board"></div>
+<!-- A box that holds our buttons. -->
+<div class="bar">
+  <!-- The text on this button is written by the code later. -->
+  <button id="mode"></button>
+  <!-- Press this one to start again. -->
+  <button id="again">🔄 New game</button>
+</div>
+
+<!-- "script" is where the game's brain lives. This language is called JavaScript. -->
+<script>
+// HOW THIS GAME WORKS:
+// 1. We keep a list of 9 squares. Empty squares hold nothing.
+// 2. Players take turns putting their picture in an empty square.
+// 3. After every turn we look for 3 the same in a row.
+// 🎨 CHANGE ME! Pick any two pictures, then press Run.
+// A list (also called an "array") of the two pictures. Try "🐶" and "🐱"!
+const MARKS = ["❌", "⭕"];
+
+// Each small list below is 3 squares that make a line: rows, columns and the two slants.
+// All the ways to get three in a row. The squares are numbered 0 to 8.
+const LINES = [[0,1,2], [3,4,5], [6,7,8], [0,3,6], [1,4,7], [2,5,8], [0,4,8], [2,4,6]];
+// "const" makes a name for something that stays the same.
+// getElementById finds a box on the page using its id.
+const boardBox = document.getElementById("board");
+const status = document.getElementById("status");
+// "let" makes a variable: a box whose value can change while you play.
+// board = the 9 squares, turn = whose go it is, over = has the game ended?
+let board, turn, over, timer, vsRobot = !kidcode.online;   // turn is 0 or 1
+
+// A "function" is a set of steps with a name. This one looks for a winner.
+// Is there a line with three of the same picture?
+// It checks every line: are all three squares filled with the same picture?
+const winningLine = () => LINES.find(([a, b, c]) => board[a] && board[a] === board[b] && board[a] === board[c]);
+
+// Start a new game with 9 empty squares.
+// restart() wipes the board clean.
+function restart() {
+  // Stop the robot if it was about to move.
+  clearTimeout(timer);
+  // Make 9 empty squares.
+  board = Array(9).fill("");
+  // Player 0 goes first. Computers like to count from 0!
+  turn = 0;
+  // Now show the empty board.
+  draw();
+}
+
+// Show the board on the screen.
+// draw() paints the board again after every change.
+function draw() {
+  // Is there a winning line?
+  const line = winningLine();
+  // The game is over if someone won, or if every square is full.
+  over = Boolean(line) || board.every(Boolean);
+  // Throw away the old squares.
+  boardBox.innerHTML = "";
+  // "forEach" means: do this once for every square.
+  board.forEach((mark, i) => {
+    // Build a brand new button.
+    const square = document.createElement("button");
+    // Write the picture on it.
+    square.textContent = mark;
+    // If this square is part of the winning line, light it up.
+    if (line && line.includes(i)) square.className = "win";
+    // When you tap it, run tap() with this square's number.
+    square.onclick = () => tap(i);
+    // Put the new square on the page.
+    boardBox.appendChild(square);
+  });
+  // Online, we add "(you!)" when it is your turn.
+  const you = kidcode.online && kidcode.me === turn ? " (you!)" : "";
+  // Choose the right message. "?" and ":" mean "if this, then that, otherwise the other".
+  status.textContent = line ? "🎉 " + board[line[0]] + " wins!" : over ? "🤝 It is a tie!" : MARKS[turn] + "'s turn" + you;
+  // Change the words on the mode button so you know who you are playing.
+  document.getElementById("mode").textContent =
+    kidcode.online ? "🌍 Playing online" : vsRobot ? "🤖 Playing the robot" : "👫 Two players";
+}
+
+// A person tapped a square.
+// tap() checks you are allowed to move before doing it.
+function tap(i) {
+  if (vsRobot && turn === 1) return;                 // the robot is thinking
+  if (kidcode.online && kidcode.me !== turn) return; // wait for your friend
+  // All good, so make the move.
+  place(i);
+}
+
+// Put a picture in a square and pass the turn.
+// place() puts a picture down.
+function place(i) {
+  // "return" means stop here. We cannot use a full square or play after the end.
+  if (over || board[i]) return;
+  // Write the picture into our list.
+  board[i] = MARKS[turn];
+  // 1 - turn flips between 0 and 1. Try it: 1 - 0 = 1 and 1 - 1 = 0.
+  turn = 1 - turn;
+  // Show the change on screen.
+  draw();
+  kidcode.share({ board, turn });   // tell your online friend
+  // If it is the robot's go, wait 400 thousandths of a second, then let it play.
+  if (vsRobot && !over && turn === 1) timer = setTimeout(robot, 400);
+}
+
+// The robot wins if it can, blocks you if it must, and sometimes makes a silly move.
+// robot() is the computer player. It is not very clever on purpose!
+function robot() {
+  // Make a list of the empty squares.
+  const free = board.map((m, i) => m ? -1 : i).filter(i => i >= 0);
+  // finish() asks: is there a square that would give this picture three in a row?
+  const finish = mark => free.find(i => {
+    // It pretends to play there, checks, and then takes it back.
+    board[i] = mark;              // try it...
+    const wins = winningLine();
+    board[i] = "";                // ...then undo it
+    return wins;
+  });
+  // First try to win. "??" means "if there is none, try the next idea": block you.
+  let choice = finish(MARKS[1]) ?? finish(MARKS[0]);
+  // Otherwise grab the middle square most of the time.
+  if (choice === undefined && !board[4] && Math.random() < 0.7) choice = 4;
+  // Otherwise pick any empty square. Math.random() gives a surprise number.
+  if (choice === undefined) choice = free[Math.floor(Math.random() * free.length)];
+  // Make the chosen move.
+  place(choice);
+}
+
+// Tell the buttons what to do when they are clicked.
+document.getElementById("again").onclick = () => { restart(); kidcode.share({ board, turn }); };
+// This button switches between playing the robot and playing a friend.
+document.getElementById("mode").onclick = () => { if (!kidcode.online) { vsRobot = !vsRobot; restart(); } };
+// This line starts the very first game.
+restart();
+// Online: show your friend's move.
+kidcode.onState(state => { board = state.board; turn = state.turn; draw(); });
+</script>
+</body>
+</html>

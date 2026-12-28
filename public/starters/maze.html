@@ -1,0 +1,250 @@
+<!doctype html>
+<html>
+<!-- The "head" holds facts about the page that you do not see on screen. -->
+<head>
+<meta charset="utf-8">
+<!-- The title is the name of the game. -->
+<title>Cheese Maze</title>
+<!-- "style" says how everything looks. This language is called CSS. -->
+<style>
+  /* "body" means the whole page. Everything is stacked in a column, in the middle. */
+  body { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 6px; background: #3d2c5e;
+         color: white; font-family: system-ui, sans-serif; text-align: center; touch-action: none; }
+  /* The canvas is the drawing board for the maze. */
+  canvas { width: min(94vw, 100vh - 190px); background: #fff7e6; border-radius: 12px; }
+  /* The message at the top. */
+  #info { font-size: 17px; font-weight: bold; }
+  /* The row of buttons. */
+  #controls { display: flex; gap: 14px; align-items: end; }
+  /* Each "pad" is a set of arrow buttons in 3 columns, like a game controller. */
+  .pad { display: grid; grid-template-columns: repeat(3, 44px); gap: 3px; }
+  /* How every button looks. */
+  button { font-size: 16px; border: 0; border-radius: 12px; padding: 6px; background: #ffd166; cursor: pointer; }
+  /* Player 2 has blue buttons. */
+  #pad2 button { background: #9ad1ff; }
+</style>
+</head>
+<body>
+<!-- The message is written in here. -->
+<div id="info"></div>
+<!-- A canvas is a drawing board that JavaScript can paint on. -->
+<canvas id="game" width="420" height="420"></canvas>
+<!-- A box that holds both arrow pads and the players button. -->
+<div id="controls">
+  <div class="pad" id="pad1"></div>
+  <button id="players"></button>
+  <div class="pad" id="pad2"></div>
+</div>
+
+<!-- "script" is where the game's brain lives. This language is called JavaScript. -->
+<script>
+// HOW THIS GAME WORKS:
+// 1. The maze is a grid of rooms. At first every room has four walls.
+// 2. An invisible digger walks around knocking down walls, so every room can be reached.
+// 3. You walk through the holes until you find the prize.
+// ============================================================
+// 🎨 CHANGE ME! Try other pictures, then press Run.
+// ============================================================
+// A list of the two runners. Try "🐶" or "🚀"!
+const RUNNERS = ["🐭", "🐸"];   // player 1 and player 2
+// The treasure waiting in the corner.
+const PRIZE = "🧀";              // what they are looking for
+// A color code. Try "red" or "black".
+const WALL = "#6c4ab6";          // the color of the walls
+// Bigger number, harder maze.
+const FIRST_SIZE = 7;            // how big the first maze is
+
+// ============================================================
+// The game
+// ============================================================
+// Find the drawing board on the page.
+const canvas = document.getElementById("game");
+// The "pen" is the tool that paints on it.
+const pen = canvas.getContext("2d");
+// The box for messages.
+const info = document.getElementById("info");
+// Each way is [how far sideways, how far down].
+const WAYS = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
+// The opposite of each way. If you open a door going right, the next room has a door on its left.
+const OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };
+// Variables can change: the level, how many players, the rooms, where everyone is, and so on.
+let level = 1, players = 1, size, cells, spots, steps, won;
+
+// Build a maze by digging passages from square to square.
+// build() makes a brand new maze. This is the clever part!
+function build() {
+  // Every level adds one more row and column.
+  size = FIRST_SIZE - 1 + level;                  // mazes get bigger each level
+  // Start with an empty list of rooms.
+  cells = [];
+  // A "for" loop repeats. Here it makes one room for each square.
+  for (let i = 0; i < size * size; i++) cells.push({ open: {}, seen: false });
+  // The digger keeps a trail, like breadcrumbs, so it can walk back.
+  const path = [[0, 0]];                          // where the digger has been
+  // It starts in the top left room.
+  cells[0].seen = true;
+  // Keep going while there are still breadcrumbs.
+  while (path.length) {
+    // Where is the digger now?
+    const [x, y] = path[path.length - 1];
+    // Which neighbors are inside the maze and not visited yet?
+    const choices = Object.keys(WAYS).filter(way => {
+      const nx = x + WAYS[way][0], ny = y + WAYS[way][1];
+      return nx >= 0 && ny >= 0 && nx < size && ny < size && !cells[ny * size + nx].seen;
+    });
+    // No new neighbors: step back along the trail.
+    if (!choices.length) { path.pop(); continue; }   // dead end: go back
+    // Choose a neighbor by surprise. That is why every maze is different.
+    const way = choices[Math.floor(Math.random() * choices.length)];
+    const nx = x + WAYS[way][0], ny = y + WAYS[way][1];
+    // Open the door from this side...
+    cells[y * size + x].open[way] = true;            // knock down the wall
+    // ...and from the other side too.
+    cells[ny * size + nx].open[OPPOSITE[way]] = true;
+    // Mark it as visited.
+    cells[ny * size + nx].seen = true;
+    // Add a breadcrumb.
+    path.push([nx, ny]);
+  }
+  // With two players, the second one starts in another corner.
+  // Player 1 starts top left.
+  spots = [[0, 0]];
+  // Player 2 starts top right.
+  if (players === 2) spots.push([size - 1, 0]);
+  // No steps yet, and nobody has won.
+  steps = 0;
+  won = false;
+  // Show the right message.
+  info.textContent = players === 2
+    ? "Race! " + RUNNERS[0] + " arrows, " + RUNNERS[1] + " W A S D"
+    : "Level " + level + ": find the " + PRIZE;
+  // Paint it all.
+  draw();
+}
+
+// One player tries to walk one square.
+// move() runs when a player presses an arrow.
+function move(who, way) {
+  // After someone wins, nobody moves.
+  if (won || !spots[who]) return;
+  // Which room is this player in?
+  const [x, y] = spots[who];
+  // "!" means "not". If there is no door that way, stay put.
+  if (!cells[y * size + x].open[way]) return;   // there is a wall
+  // Walk into the next room.
+  spots[who] = [x + WAYS[way][0], y + WAYS[way][1]];
+  // Count the step. "++" means add one.
+  steps++;
+  if (players === 1) info.textContent = "Level " + level + "   👣 " + steps;
+  // Is this the bottom right room, where the prize is?
+  if (spots[who][0] === size - 1 && spots[who][1] === size - 1) {
+    won = true;
+    info.textContent = "🎉 " + RUNNERS[who] + " got the " + PRIZE + "!";
+    // setTimeout waits a moment, then builds a bigger maze. The biggest level is 10.
+    setTimeout(() => { level = Math.min(level + 1, 10); build(); }, 1800);
+  }
+  // Paint the new positions.
+  draw();
+}
+
+// Paint the walls, the prize and the runners.
+// draw() paints the maze from scratch.
+function draw() {
+  // How many dots wide is one room?
+  const s = (canvas.width - 8) / size;
+  // Wipe the board clean.
+  pen.clearRect(0, 0, canvas.width, canvas.height);
+  // Choose the wall color and thickness.
+  pen.strokeStyle = WALL;
+  pen.lineWidth = 4;
+  pen.lineCap = "round";
+  // Go through every room.
+  cells.forEach((cell, i) => {
+    // Work out the room's top left corner.
+    const x = 4 + (i % size) * s, y = 4 + Math.floor(i / size) * s;
+    // The four walls of this room: each is a line from one corner to another.
+    const walls = { up: [x, y, x + s, y], down: [x, y + s, x + s, y + s],
+                    left: [x, y, x, y + s], right: [x + s, y, x + s, y + s] };
+    // Draw each wall...
+    for (const way in walls) {
+      // ...unless there is a door there.
+      if (cell.open[way]) continue;
+      const [a, b, c, d] = walls[way];
+      // beginPath, moveTo, lineTo and stroke draw one straight line.
+      pen.beginPath(); pen.moveTo(a, b); pen.lineTo(c, d); pen.stroke();
+    }
+  });
+  // Now write the emoji. The size fits inside a room.
+  pen.font = s * 0.65 + "px sans-serif";
+  pen.textAlign = "center";
+  pen.textBaseline = "middle";
+  // The prize goes in the bottom right.
+  pen.fillText(PRIZE, 4 + (size - 0.5) * s, 4 + (size - 0.5) * s);
+  // Then each runner in their own room.
+  spots.forEach(([x, y], n) => pen.fillText(RUNNERS[n], 4 + (x + 0.5) * s, 4 + (y + 0.5) * s));
+}
+
+// ============================================================
+// Controls
+// ============================================================
+// Which key means which way. Player 1 uses the arrows.
+const KEYS1 = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+// Player 2 uses W A S D.
+const KEYS2 = { w: "up", s: "down", a: "left", d: "right" };
+// addEventListener means: when this happens, run these steps. Here: a key was pressed.
+addEventListener("keydown", e => {
+  const first = KEYS1[e.key], second = KEYS2[e.key.toLowerCase()];
+  // preventDefault stops the arrows from scrolling the page.
+  if (first) { e.preventDefault(); move(0, first); }
+  if (second) move(players === 2 ? 1 : 0, second);
+});
+
+// makePad() builds the four arrow buttons for one player.
+function makePad(id, who) {
+  const pad = document.getElementById(id);
+  // "null" is an empty space, so the buttons form the shape of a plus.
+  [null, "up", null, "left", "down", "right"].forEach(way => {
+    const b = document.createElement(way ? "button" : "span");
+    if (way) {
+      b.textContent = { up: "⬆️", down: "⬇️", left: "⬅️", right: "➡️" }[way];
+      // Clicking the button moves that runner.
+      b.onclick = () => move(who, way);
+    }
+    pad.appendChild(b);
+  });
+}
+// Make one pad for each player.
+makePad("pad1", 0);
+makePad("pad2", 1);
+
+// The button that changes how many people play.
+const toggle = document.getElementById("players");
+// setPlayers() switches between 1 and 2 players and makes a new maze.
+function setPlayers(n) {
+  players = n;
+  toggle.textContent = n === 2 ? "👫 2 players" : "🧒 1 player";
+  document.getElementById("pad2").style.display = n === 2 ? "grid" : "none";
+  build();
+}
+// Each click swaps 1 and 2.
+toggle.onclick = () => setPlayers(players === 1 ? 2 : 1);
+
+// Swiping with a finger moves the first runner.
+// Fingers can swipe: we remember where the swipe began...
+let start;
+canvas.addEventListener("pointerdown", e => start = [e.clientX, e.clientY]);
+// ...and see which way it went when the finger lifts.
+canvas.addEventListener("pointerup", e => {
+  if (!start) return;
+  const x = e.clientX - start[0], y = e.clientY - start[1];
+  // A tiny wobble does not count.
+  if (Math.abs(x) + Math.abs(y) < 20) return;
+  move(0, Math.abs(x) > Math.abs(y) ? (x > 0 ? "right" : "left") : (y > 0 ? "down" : "up"));
+});
+
+// Start the game with 1 player.
+setPlayers(1);
+</script>
+</body>
+</html>

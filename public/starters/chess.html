@@ -1,0 +1,477 @@
+<!doctype html>
+<html>
+<!-- The "head" holds facts about the page that you do not see on screen. -->
+<head>
+<meta charset="utf-8">
+<!-- This line says 2 friends can play online. -->
+<meta name="kidcode-players" content="2">
+<!-- The title is the name of the game. -->
+<title>Chess</title>
+<!-- "style" says how everything looks. This language is called CSS. -->
+<style>
+  /* CSS is how we paint the page: colors, sizes and shapes. */
+  /* "body" means the whole page. Everything is stacked in a column, in the middle. */
+  body { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 6px; background: #2b2250;
+         color: white; font-family: system-ui, sans-serif; text-align: center; }
+  /* --s is the size of one square. It grows and shrinks with the window. */
+  /* The board is a grid with 8 columns, with a golden border around it. */
+  #board { --s: calc(min(96vw, 100vh - 100px) / 8); display: grid;
+           grid-template-columns: repeat(8, var(--s)); border: 4px solid #ffd166; border-radius: 6px; }
+  /* Each square is a button, so you can tap it. */
+  #board button { width: var(--s); height: var(--s); border: 0; padding: 0; cursor: pointer;
+                  display: flex; align-items: center; justify-content: center; }
+  /* The two colors of the squares. Try "pink" and "purple"! */
+  .light { background: #f3e9ff; }
+  /* The darker squares. */
+  .dark { background: #8f7ae5; }
+  /* Every piece sits on a round badge in its team color. */
+  .piece { width: 84%; height: 84%; border-radius: 50%; display: flex; align-items: center;
+           justify-content: center; font-size: calc(var(--s) * 0.6); line-height: 1; }
+  /* The white team's badge. */
+  .w { background: white; color: #222; box-shadow: 0 0 0 2px #222; }
+  /* The black team's badge. */
+  .b { background: #222; color: white; box-shadow: 0 0 0 2px white; }
+  /* The piece you picked up glows yellow. */
+  #board .picked { background: #ffd166; }
+  /* Squares you can move to get a green ring. */
+  #board .can { box-shadow: inset 0 0 0 4px #2ec4b6; }
+  /* The message above the board. */
+  #status { font-size: 18px; font-weight: bold; min-height: 22px; }
+  /* The buttons under the board. */
+  .bar button { font: bold 14px system-ui; border: 0; border-radius: 20px; padding: 6px 14px;
+                margin: 0 3px; cursor: pointer; background: #ffd166; }
+</style>
+</head>
+<!-- Everything inside "body" is what you can see. -->
+<body>
+<!-- HTML is the skeleton: a message, the board, and the buttons. -->
+<!-- A "div" is an empty box. JavaScript writes the message here. -->
+<div id="status"></div>
+<!-- This empty box will be filled with 64 squares. -->
+<div id="board"></div>
+<!-- And this one with buttons. -->
+<div class="bar" id="bar"></div>
+
+<!-- "script" holds the game's brain, written in JavaScript. This part knows the rules. -->
+<script id="rules">
+// HOW THIS GAME WORKS:
+// 1. The board is a list of 64 squares. Each holds a letter for a piece, or nothing.
+// 2. To move, we take the letter out of one square and put it in another.
+// 3. The rules say where each letter is allowed to go.
+// 4. The robot imagines lots of moves and picks the one it likes best.
+// ============================================================
+// 🎨 CHANGE ME! Edit these, then press Run to see what happens.
+// ============================================================
+
+// The pictures for each kind of piece.
+// k = king, q = queen, r = rook, b = bishop, n = knight, p = pawn.
+// (\uFE0E just tells the computer to draw a flat picture.)
+// "const" makes a name for something that stays the same. This one is a table: letter to picture.
+const PICTURES = { k: "♚\uFE0E", q: "♛\uFE0E", r: "♜\uFE0E", b: "♝\uFE0E", n: "♞\uFE0E", p: "♟\uFE0E" };
+
+// Where the pieces start. Each line is one row of 8 squares.
+// Small letters are the black team, BIG letters are the white team.
+// Want all white pawns to be queens? Change PPPPPPPP to QQQQQQQQ.
+// A list (also called an "array"). Each item is some text in quote marks.
+const START = [
+  "rnbqkbnr",
+  "pppppppp",
+  "        ",
+  "        ",
+  "        ",
+  "        ",
+  "PPPPPPPP",
+  "RNBQKBNR",
+];
+
+// ============================================================
+// The rules of chess
+// ============================================================
+
+// A "function" is a set of steps with a name. newGame() sets up a fresh board.
+// The board is a list of 64 squares. Square 0 is the top left corner.
+function newGame() {
+  // "return" gives the answer back.
+  return {
+    // Glue the rows into one long line, then cut it into single letters.
+    board: START.join("").split("").map(p => p.trim()),
+    turn: "w",          // whose turn: "w" for white, "b" for black
+    castle: "KQkq",     // which castling moves are still allowed
+    ep: -1,             // the square for a special "en passant" capture
+    quiet: 0,           // moves since anything was captured
+  };
+}
+
+// colorOf: BIG letters are white, small letters are black, empty is nothing.
+// Small helper functions. A function is a little machine: put something in, get something out.
+const colorOf = p => !p ? "" : p === p.toUpperCase() ? "w" : "b";
+// The other team.
+const other = c => c === "w" ? "b" : "w";
+
+// Each pair says how to walk: [down, across]. Minus means up or left.
+// Directions are written as [rows down, columns right].
+const STRAIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+// Slanted directions.
+const DIAGONAL = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+// A knight jumps in an L shape: two one way and one the other.
+const JUMPS = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+
+// The square that is dr rows down and dc columns right, or -1 if that is off the board.
+// step() finds a neighbor square.
+function step(sq, dr, dc) {
+  // r is the row and c is the column. "%" gives what is left over after dividing.
+  const r = Math.floor(sq / 8) + dr, c = sq % 8 + dc;
+  // Only answer if we are still on the board.
+  return r >= 0 && r < 8 && c >= 0 && c < 8 ? r * 8 + c : -1;
+}
+
+// Can any piece of color "by" attack this square? We use it to spot "check".
+// attacked() answers yes or no: could that team capture on this square?
+function attacked(board, sq, by) {
+  // is() checks: is there an enemy piece of one of these kinds on square t?
+  const is = (t, kinds) => t >= 0 && colorOf(board[t]) === by && kinds.includes(board[t].toLowerCase());
+  // Pawns attack from one row behind.
+  const back = by === "w" ? 1 : -1;
+  // A pawn on either slant? Then yes. "||" means "or".
+  if (is(step(sq, back, -1), "p") || is(step(sq, back, 1), "p")) return true;
+  // "some" asks: is it true for at least one jump?
+  if (JUMPS.some(([r, c]) => is(step(sq, r, c), "n"))) return true;
+  // A king right next door.
+  if (STRAIGHT.concat(DIAGONAL).some(([r, c]) => is(step(sq, r, c), "k"))) return true;
+  // Rooks, bishops and queens slide until they bump into something.
+  // slide() walks along empty squares until it meets a piece.
+  const slide = (dirs, kinds) => dirs.some(([r, c]) => {
+    let t = step(sq, r, c);
+    // "while" repeats for as long as the answer is yes.
+    while (t >= 0 && !board[t]) t = step(t, r, c);
+    return is(t, kinds);
+  });
+  // Check straight lines and slants.
+  return slide(STRAIGHT, "rq") || slide(DIAGONAL, "bq");
+}
+
+// Is this color's king in danger right now?
+// Check means your king can be captured, so you must save it.
+const inCheck = (s, color) => attacked(s.board, s.board.indexOf(color === "w" ? "K" : "k"), other(color));
+
+// Every way the pieces could move (before checking that the king stays safe).
+// moves() makes a list of every possible move.
+function moves(s) {
+  // "me" is the team whose turn it is.
+  const list = [], me = s.turn, b = s.board;
+  // Look at every square of the board.
+  b.forEach((piece, from) => {
+    if (colorOf(piece) !== me) return;   // skip empty squares and enemy pieces
+    // Remember what kind of piece it is.
+    const kind = piece.toLowerCase();
+    // add() writes one move on our list: from here to there.
+    const add = (to, extra) => list.push({ from, to, ...extra });
+
+    // Pawns walk forward, but capture sideways.
+    if (kind === "p") {
+      // White walks up the board and black walks down.
+      const dir = me === "w" ? -1 : 1, row = Math.floor(from / 8);
+      // Add a pawn move.
+      const pawn = (to, extra) => {
+        // A pawn that reaches the far end turns into a stronger piece.
+        // At the last row there are four choices: queen, rook, bishop or knight.
+        if (to < 8 || to > 55) "qrbn".split("").forEach(promo => add(to, { promo }));
+        else add(to, extra);
+      };
+      // One step forward, only if the square is empty.
+      const one = step(from, dir, 0);
+      if (one >= 0 && !b[one]) {
+        pawn(one);
+        // From its starting row a pawn may walk two steps.
+        const two = step(from, dir * 2, 0);
+        if (row === (me === "w" ? 6 : 1) && !b[two]) add(two, { double: true });
+      }
+      // Look at both forward slants for something to capture.
+      [-1, 1].forEach(dc => {
+        const to = step(from, dir, dc);
+        // Off the board? Skip it.
+        if (to < 0) return;
+        // An enemy there can be captured.
+        if (b[to] && colorOf(b[to]) !== me) pawn(to);
+        // "en passant" is catching a pawn that just hopped past yours.
+        else if (to === s.ep) add(to, { enPassant: true });
+      });
+      // Pawns are done.
+      return;
+    }
+
+    // All the other pieces pick their directions here.
+    // Pick this piece's directions.
+    const dirs = kind === "n" ? JUMPS : kind === "r" ? STRAIGHT : kind === "b" ? DIAGONAL
+      : STRAIGHT.concat(DIAGONAL);
+    // Try each direction.
+    dirs.forEach(([r, c]) => {
+      let to = step(from, r, c);
+      // Keep walking until the edge of the board or one of your own pieces.
+      while (to >= 0 && colorOf(b[to]) !== me) {
+        add(to);
+        // Stop after a capture.
+        if (b[to] || kind === "n" || kind === "k") break;   // knights and kings go only once
+        to = step(to, r, c);
+      }
+    });
+
+    // Castling: the king hops two squares toward a rook to hide.
+    // Where this king starts, its rook's letter, and the other team.
+    const home = me === "w" ? 60 : 4, rook = me === "w" ? "R" : "r", foe = other(me);
+    // Castling is only for a king that is at home and not in check.
+    if (kind !== "k" || from !== home || attacked(b, home, foe)) return;
+    // Are all these squares empty?
+    const free = list => list.every(t => !b[t]);
+    // Are all these squares safe from the enemy?
+    const safe = list => list.every(t => !attacked(b, t, foe));
+    // The short side.
+    if (s.castle.includes(me === "w" ? "K" : "k") && b[home + 3] === rook &&
+        free([home + 1, home + 2]) && safe([home + 1, home + 2]))
+      add(home + 2, { castle: [home + 3, home + 1] });
+    // The long side.
+    if (s.castle.includes(me === "w" ? "Q" : "q") && b[home - 4] === rook &&
+        free([home - 1, home - 2, home - 3]) && safe([home - 1, home - 2]))
+      add(home - 2, { castle: [home - 4, home - 1] });
+  });
+  // Hand back the finished list.
+  return list;
+}
+
+// Make a move and get back the new game position. The old one is not changed.
+// play() makes one move on a copy of the board.
+function play(s, m) {
+  // slice() copies the list, so the old board stays as it was.
+  const board = s.board.slice(), piece = board[m.from];
+  // Was something captured?
+  const capture = board[m.to] || m.enPassant;
+  // Put the piece on its new square. A pawn may change into a new piece.
+  board[m.to] = m.promo ? (s.turn === "w" ? m.promo.toUpperCase() : m.promo) : piece;
+  // The old square is now empty.
+  board[m.from] = "";
+  // Remove the pawn that was caught "en passant".
+  if (m.enPassant) board[m.to + (s.turn === "w" ? 8 : -8)] = "";
+  // When castling, the rook jumps over the king.
+  if (m.castle) { board[m.castle[1]] = board[m.castle[0]]; board[m.castle[0]] = ""; }
+  // Moving a king or rook (or losing a rook) ends the right to castle.
+  // Squares where kings and rooks start, and which castling each one controls.
+  const lost = { 60: "KQ", 63: "K", 56: "Q", 4: "kq", 7: "k", 0: "q" };
+  // Cross off the castling that is no longer allowed.
+  const gone = (lost[m.from] || "") + (lost[m.to] || "");
+  // Keep the letters that are left.
+  const castle = s.castle.split("").filter(x => !gone.includes(x)).join("");
+  // Give back the new position. Now it is the other team's turn.
+  return { board, turn: other(s.turn), castle, ep: m.double ? (m.from + m.to) / 2 : -1,
+           quiet: capture || piece.toLowerCase() === "p" ? 0 : s.quiet + 1 };
+}
+
+// A legal move is one that does not leave your own king in check.
+// filter() keeps only the moves where your king stays safe.
+const legalMoves = s => moves(s).filter(m => !inCheck(play(s, m), s.turn));
+
+// ============================================================
+// The robot player: it imagines moves before choosing one
+// ============================================================
+// The robot uses these points to decide what is worth capturing.
+const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };   // how much each piece is worth
+
+// Who is winning? A bigger number is better for the player whose turn it is.
+// score() adds up all the pieces. Yours count plus, the other team's count minus.
+function score(s) {
+  return s.board.reduce((total, p, i) => {
+    // Empty squares are worth nothing.
+    if (!p) return total;
+    // Pieces near the middle are a tiny bit better.
+    const middle = 0.02 * (7 - Math.abs(i % 8 - 3.5) - Math.abs(Math.floor(i / 8) - 3.5));
+    // Add it to the total.
+    return total + (colorOf(p) === s.turn ? 1 : -1) * (VALUE[p.toLowerCase()] + middle);
+  }, 0);
+}
+
+// Look ahead a few moves: my best move, then your best answer, and so on.
+// search() thinks ahead. It calls itself! That is called "recursion".
+function search(s, depth, alpha, beta) {
+  // No more looking ahead: just count the points.
+  if (depth === 0) return score(s);
+  // All the moves from here.
+  const list = legalMoves(s);
+  // No moves: it is checkmate (very bad) or a tie.
+  if (!list.length) return inCheck(s, s.turn) ? -1000 - depth : 0;
+  // Try each move and imagine the answer.
+  for (const m of list) {
+    // Remember the best result so far.
+    alpha = Math.max(alpha, -search(play(s, m), depth - 1, -beta, -alpha));
+    if (alpha >= beta) break;   // no need to look further
+  }
+  return alpha;
+}
+
+// robotMove() picks the robot's move.
+function robotMove(s) {
+  // Start with no move and a very, very low score.
+  let best = null, bestScore = -Infinity;
+  for (const m of legalMoves(s)) {
+    // Think ahead. The tiny random number stops the robot playing the same game every time.
+    const value = -search(play(s, m), 2, -Infinity, Infinity) + Math.random() * 0.05;
+    // Better than the best so far? Keep it.
+    if (value > bestScore) { best = m; bestScore = value; }
+  }
+  // This is the robot's choice.
+  return best;
+}
+</script>
+
+<script>
+// ============================================================
+// The screen: drawing the board and listening for taps
+// ============================================================
+// $ is a short name for "find the part of the page with this id".
+const $ = id => document.getElementById(id);
+// When friends play online, you are white (seat 0) or black (seat 1).
+// Online, which team are you?
+const myColor = kidcode.online ? ["w", "b"][kidcode.me] : null;
+// Variables can change while you play: the position, the picked piece and so on.
+let game, picked, vsRobot = !kidcode.online, over, seen, timer;
+
+// Start again from the beginning.
+// restart() begins a new game.
+function restart() {
+  // Stop the robot if it was about to move.
+  clearTimeout(timer);
+  // A fresh board, nothing picked, and no positions remembered.
+  game = newGame(); picked = null; over = false; seen = {};
+  // Show it.
+  draw();
+}
+
+// Work out what to say at the top.
+// message() writes the words at the top.
+function message() {
+  // Whose turn is it?
+  const name = game.turn === "w" ? "White" : "Black";
+  // No moves left means the game is over.
+  if (!legalMoves(game).length) {
+    over = true;
+    // In check with no moves is checkmate. Not in check is called stalemate.
+    return inCheck(game, game.turn)
+      ? "🏆 Checkmate! " + (game.turn === "w" ? "Black" : "White") + " wins!"
+      : "🤝 Stalemate. It is a tie!";
+  }
+  // Which pieces are left, apart from kings?
+  const pieces = game.board.filter(p => p && p.toLowerCase() !== "k").join("").toLowerCase();
+  // A short description of this position, so we can spot repeats.
+  const key = game.board.join() + game.turn + game.castle + game.ep;
+  // Some positions can never be won, so they are a draw.
+  if (game.quiet >= 100 || pieces === "" || pieces === "n" || pieces === "b" || seen[key] >= 3) {
+    over = true;
+    return "🤝 It is a draw!";
+  }
+  // Online, say whether it is your turn or your friend's.
+  const you = myColor ? (myColor === game.turn ? " (you!)" : " (your friend)") : "";
+  // Put the words together.
+  return (inCheck(game, game.turn) ? "⚠️ Check! " : "") + name + "'s turn" + you;
+}
+
+// Draw everything after a move.
+function draw() {
+  const key = game.board.join() + game.turn + game.castle + game.ep;
+  seen[key] = (seen[key] || 0) + 1;   // remember this position (3 times = draw)
+  // A new position, so the game is not over until we check.
+  over = false;
+  // Write the message.
+  $("status").textContent = message();
+  // Draw the board.
+  render();
+}
+
+// Draw the 64 squares.
+// render() draws the 64 squares.
+function render() {
+  // Where can the picked piece go?
+  const targets = picked === null ? [] : legalMoves(game).filter(m => m.from === picked).map(m => m.to);
+  // Empty the board before drawing it again.
+  $("board").innerHTML = "";
+  // This loop runs 64 times, once for each square.
+  for (let n = 0; n < 64; n++) {
+    const i = myColor === "b" ? 63 - n : n;   // black sees the board turned around
+    // What is standing here?
+    const p = game.board[i];
+    // Make the square.
+    const square = document.createElement("button");
+    // Light and dark take turns, like a checkered blanket.
+    square.className = (Math.floor(i / 8) + i) % 2 ? "dark" : "light";
+    // Glow if this piece is picked.
+    if (i === picked) square.classList.add("picked");
+    if (targets.includes(i)) square.classList.add("can");   // you can move here
+    // Draw the piece's picture on its badge.
+    if (p) {
+      square.innerHTML = "<span class='piece " + colorOf(p) + "'>" + PICTURES[p.toLowerCase()] + "</span>";
+    }
+    // Tapping this square runs tap().
+    square.onclick = () => tap(i);
+    // Put the square on the board.
+    $("board").appendChild(square);
+  }
+  // Now the buttons under the board.
+  $("bar").innerHTML = "";
+  // The robot button only shows when you are not online.
+  if (!kidcode.online) {
+    button(vsRobot ? "🤖 Playing the robot" : "👫 Two players", () => { vsRobot = !vsRobot; restart(); });
+  }
+  // Start again, and tell your online friend.
+  button("🔄 New game", () => { restart(); kidcode.share(game); });
+}
+
+// Make a button under the board.
+// button() makes a button that runs "action" when clicked.
+function button(label, action) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = action;
+  $("bar").appendChild(b);
+}
+
+// move() plays a move and updates everything.
+function move(m) {
+  // The new position.
+  game = play(game, m);
+  // Put the picked piece down.
+  picked = null;
+  draw();
+  kidcode.share(game);   // tell your online friend about the move
+  // If it is the robot's turn, let it move after a short wait.
+  if (vsRobot && !over && game.turn === "b") timer = setTimeout(() => move(robotMove(game)), 300);
+}
+
+// What happens when you tap a square.
+// tap() decides what your tap means.
+function tap(i) {
+  // Ignore taps when it is not your turn.
+  if (over || (vsRobot && game.turn === "b") || (myColor && game.turn !== myColor)) return;
+  // Is this square one of the places the picked piece can go?
+  const found = legalMoves(game).filter(m => m.from === picked && m.to === i);
+  // Exactly one way to move there: do it.
+  if (found.length === 1) return move(found[0]);
+  // More than one way means a pawn is being promoted.
+  if (found.length) {
+    // A pawn reached the end: choose what it turns into.
+    render();
+    $("bar").innerHTML = "Turn your pawn into: ";
+    // Show a button for each new piece you can choose.
+    found.forEach(m => button(PICTURES[m.promo], () => move(m)));
+    return;
+  }
+  // Otherwise pick up the piece you tapped, if it is yours.
+  picked = colorOf(game.board[i]) === game.turn ? i : null;
+  // Redraw to show where it can go.
+  render();
+}
+
+// Start the first game.
+restart();
+// Online: when your friend moves, show their move here too.
+kidcode.onState(state => { game = state; picked = null; draw(); });
+</script>
+</body>
+</html>

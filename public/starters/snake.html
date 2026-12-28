@@ -1,0 +1,302 @@
+<!doctype html>
+<html>
+<!-- The "head" holds facts about the page that you do not see on screen. -->
+<head>
+<meta charset="utf-8">
+<!-- The title is the name of the game. -->
+<title>Snack Snake</title>
+<!-- "style" says how everything looks. This language is called CSS. -->
+<style>
+  /* "body" means the whole page. Everything is stacked in a column, in the middle. */
+  body { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 6px; background: #12372a;
+         color: white; font-family: system-ui, sans-serif; text-align: center; touch-action: none; }
+  /* The canvas is our playground. The border is the yellow fence around it. */
+  canvas { width: min(94vw, 100vh - 190px); border: 5px solid #ffd166; border-radius: 12px; }
+  /* The score words. */
+  #info { font-size: 17px; font-weight: bold; }
+  /* The row of buttons. */
+  #controls { display: flex; gap: 14px; align-items: end; }
+  /* Each "pad" is a set of arrow buttons, arranged in 3 columns like a game controller. */
+  .pad { display: grid; grid-template-columns: repeat(3, 44px); gap: 3px; }
+  /* How every button looks. */
+  button { font-size: 16px; border: 0; border-radius: 12px; padding: 6px; background: #ffd166; cursor: pointer; }
+  /* Player 2 has blue buttons so you know which are yours. */
+  #pad2 button { background: #9ad1ff; }
+</style>
+</head>
+<body>
+<!-- The score is written in here. -->
+<div id="info"></div>
+<!-- A canvas is a drawing board that JavaScript can paint on. -->
+<canvas id="game" width="400" height="400"></canvas>
+<!-- A box that holds both arrow pads and the players button. -->
+<div id="controls">
+  <!-- Arrows for player 1. The code makes the buttons. -->
+  <div class="pad" id="pad1"></div>
+  <!-- Press to switch between 1 and 2 players. -->
+  <button id="players"></button>
+  <!-- Arrows for player 2. -->
+  <div class="pad" id="pad2"></div>
+</div>
+
+<!-- "script" is where the game's brain lives. This language is called JavaScript. -->
+<script>
+// HOW THIS GAME WORKS:
+// 1. The board is a grid of little squares.
+// 2. A snake is a list of squares. The first one is its head.
+// 3. Again and again we add a new head in front and remove the tail, so it slides.
+// 4. When it eats, we keep the tail, so it grows longer.
+// ============================================================
+// 🎨 CHANGE ME! Make it your own, then press Run.
+// ============================================================
+// Each player has a head and a body. Leave them "" to draw a plain snake,
+// or use any emoji. For a cat, try head: "🐱" and body: "🐾".
+// A list of looks, one for each player. { } holds facts about one thing.
+const LOOKS = [
+  { head: "", body: "", color: "#2d6a4f" },
+  { head: "", body: "", color: "#1d4ed8" },
+];
+// A list of snacks. Add your own emoji inside the [ ] with a comma between.
+const FOOD = ["🍎", "🍌", "🍓", "🍇", "🍉", "🍒"];   // things to eat
+// SPEED is how long the game waits between steps. Try 80 for super fast!
+const SPEED = 140;                                  // smaller number = faster
+// SIZE is how many squares wide the board is.
+const SIZE = 20;                                    // squares across the board
+
+// ============================================================
+// The game
+// ============================================================
+// Find the drawing board on the page.
+const canvas = document.getElementById("game");
+// The "pen" is the tool that paints on the canvas.
+const pen = canvas.getContext("2d");
+// The box for the score words.
+const info = document.getElementById("info");
+// Each direction is [how far sideways, how far down]. Up is -1 because we count down from the top.
+const DIRECTIONS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+// Variables are boxes whose value can change: how many players, the snakes, the snack and so on.
+let players = 1, snakes, food, running, timer, best = 0;
+
+// Put the snakes back at the start.
+// restart() gets everything ready for a new round.
+function restart() {
+  // Player 1's snake is 3 squares long and looks to the right.
+  snakes = [{ body: [[8, 10], [7, 10], [6, 10]], way: "right" }];   // the head comes first
+  // If there are two players, make a second snake facing left.
+  if (players === 2) snakes.push({ body: [[11, 14], [12, 14], [13, 14]], way: "left" });
+  // Every snake gets a next direction, a score of 0, and is alive.
+  snakes.forEach(s => { s.next = s.way; s.score = 0; s.alive = true; });
+  // Nothing moves until someone presses an arrow.
+  running = false;
+  // Put the first snack down.
+  dropFood();
+  // Stop the old clock.
+  clearInterval(timer);
+  // Paint the picture.
+  draw();
+  // Tell the players which keys to use.
+  info.textContent = players === 2 ? "Green: arrows. Blue: W A S D. Go!" : "Press an arrow to start!";
+}
+
+// Is one of the snakes on this square?
+// taken() answers yes or no: is any part of any snake here?
+const taken = (x, y) => snakes.some(s => s.body.some(([a, b]) => a === x && b === y));
+
+// Put a new snack on an empty square.
+// dropFood() hides a new snack somewhere.
+function dropFood() {
+  // Count how many places we have tried.
+  let tries = 0;
+  // "do ... while" means: do this, then do it again while the square is busy.
+  do {
+    // Math.random() picks a surprise number, and Math.floor() chops off the bit after the dot.
+    food = { x: Math.floor(Math.random() * SIZE), y: Math.floor(Math.random() * SIZE),
+             icon: FOOD[Math.floor(Math.random() * FOOD.length)] };
+  } while (taken(food.x, food.y) && ++tries < 500);
+}
+
+// A player pressed a direction.
+// turn() runs when a player chooses a direction. "who" is 0 or 1.
+function turn(who, name) {
+  // If the last round is over, any press starts a new one.
+  if (running === "over") return restart();
+  // Pick the right snake.
+  const snake = snakes[who];
+  // No such player? Then do nothing.
+  if (!snake) return;
+  // Look up the new direction and the old one.
+  const [dx, dy] = DIRECTIONS[name], [ox, oy] = DIRECTIONS[snake.way];
+  // A snake cannot bend back onto its own neck.
+  if (dx + ox !== 0 || dy + oy !== 0) snake.next = name;   // no turning straight back
+  // The first press starts the clock: setInterval runs move() again and again.
+  if (!running) { running = true; timer = setInterval(move, SPEED); showScore(); }
+}
+
+// Every tick, each snake slides one square.
+// move() is one tick of the clock. This is the heart of the game!
+function move() {
+  // "for ... of" goes through the snakes one at a time.
+  for (const snake of snakes) {
+    // A snake that crashed stays still.
+    if (!snake.alive) continue;
+    // Now it really turns.
+    snake.way = snake.next;
+    // Where does the head go next?
+    const [dx, dy] = DIRECTIONS[snake.way];
+    const x = snake.body[0][0] + dx, y = snake.body[0][1] + dy;
+    // Is there a snack there?
+    const eating = x === food.x && y === food.y;
+    // Or did it go off the board?
+    const wall = x < 0 || y < 0 || x >= SIZE || y >= SIZE;
+    // pop() removes the last square: the tail.
+    if (!eating) snake.body.pop();              // the tail moves along
+    // Bumping a wall or a snake ends the run.
+    if (wall || taken(x, y)) { snake.alive = false; continue; }
+    // unshift() adds a square to the front: the new head.
+    snake.body.unshift([x, y]);                 // add the new head
+    // Yum! One point, and a new snack appears.
+    if (eating) { snake.score++; dropFood(); }
+  }
+  // Count who is still going.
+  const living = snakes.filter(s => s.alive);
+  // Is the game over?
+  if (living.length === 0 || (players === 2 && living.length === 1)) return finish(living[0]);
+  // If not, show the score.
+  showScore();
+  // And paint the new picture.
+  draw();
+}
+
+// finish() shows the result at the end.
+function finish(winner) {
+  // Remember that the round has ended.
+  running = "over";
+  // Stop the clock.
+  clearInterval(timer);
+  // Keep the best score.
+  best = Math.max(best, ...snakes.map(s => s.score));
+  draw();
+  // Build the goodbye message. "+" glues words together.
+  info.textContent = players === 2
+    ? (winner ? (snakes.indexOf(winner) === 0 ? "Green" : "Blue") + " wins! 🎉" : "A tie! 🤝") + " Press to play again"
+    : "Bonk! Score " + snakes[0].score + ". Press to play again";
+}
+
+// showScore() writes the points at the top.
+function showScore() {
+  info.textContent = players === 2
+    ? "Green " + snakes[0].score + "   Blue " + snakes[1].score
+    : "🍎 " + snakes[0].score + "   🏆 " + Math.max(best, snakes[0].score);
+}
+
+// Draw a picture or emoji in the middle of a square.
+// stamp() draws one emoji. "s" is the size of a square in dots.
+function stamp(text, x, y, s) {
+  pen.font = s + "px sans-serif";
+  pen.textAlign = "center";
+  pen.textBaseline = "middle";
+  pen.fillText(text, x * s + s / 2, y * s + s / 2 + 1);
+}
+
+// draw() paints the whole picture, from back to front.
+function draw() {
+  // How many dots wide is one square?
+  const s = canvas.width / SIZE;
+  pen.fillStyle = "#c8e6b0";                         // the grass
+  // First the grass, which covers up the old picture.
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  // Then each snake.
+  snakes.forEach((snake, n) => {
+    // Which look does this snake use?
+    const look = LOOKS[n];
+    // Then each square of its body. "i" is 0 for the head.
+    snake.body.forEach(([x, y], i) => {
+      // Choose the head picture or the body picture.
+      const picture = i === 0 ? look.head : look.body;
+      // If there is an emoji, draw it and we are done with this square.
+      if (picture) return stamp(picture, x, y, s);
+      // No emoji, so draw a circle in the snake's color.
+      pen.fillStyle = look.color;
+      pen.beginPath();
+      // arc() draws a circle. Math.PI * 2 means all the way round.
+      pen.arc(x * s + s / 2, y * s + s / 2, s / 2 - (i % 2), 0, Math.PI * 2);
+      pen.fill();
+      // Only the head gets eyes.
+      if (i === 0) {                                  // two little eyes
+        pen.fillStyle = "white";
+        pen.fillRect(x * s + 5, y * s + 5, 4, 4);
+        pen.fillRect(x * s + 12, y * s + 5, 4, 4);
+      }
+    });
+  });
+  // Last of all, the snack.
+  pen.fillStyle = "black";
+  stamp(food.icon, food.x, food.y, s);
+}
+
+// ============================================================
+// Controls: arrow keys, W A S D, buttons and swipes
+// ============================================================
+// These lists say which key means which direction. Player 1 uses the arrows.
+const KEYS1 = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+// Player 2 uses W A S D.
+const KEYS2 = { w: "up", s: "down", a: "left", d: "right" };
+// addEventListener means: when this happens, run these steps. Here: a key was pressed.
+addEventListener("keydown", e => {
+  // Which player's key was it?
+  const first = KEYS1[e.key], second = KEYS2[e.key.toLowerCase()];
+  // preventDefault stops the arrows from scrolling the page.
+  if (first) { e.preventDefault(); turn(0, first); }
+  if (second) turn(players === 2 ? 1 : 0, second);
+});
+
+// Make the arrow buttons for one player.
+// makePad() builds the four arrow buttons for one player.
+function makePad(id, who) {
+  const pad = document.getElementById(id);
+  // "null" is an empty space, so the buttons form the shape of a plus.
+  [null, "up", null, "left", "down", "right"].forEach(way => {
+    const b = document.createElement(way ? "button" : "span");
+    if (way) {
+      b.textContent = { up: "⬆️", down: "⬇️", left: "⬅️", right: "➡️" }[way];
+      // Clicking the button turns the snake.
+      b.onclick = () => turn(who, way);
+    }
+    pad.appendChild(b);
+  });
+}
+// Make one pad for each player.
+makePad("pad1", 0);
+makePad("pad2", 1);
+
+// The button that changes how many people play.
+const toggle = document.getElementById("players");
+// setPlayers() switches between 1 and 2 players.
+function setPlayers(n) {
+  players = n;
+  toggle.textContent = n === 2 ? "👫 2 players" : "🧒 1 player";
+  document.getElementById("pad2").style.display = n === 2 ? "grid" : "none";
+  restart();
+}
+// Each click swaps 1 and 2.
+toggle.onclick = () => setPlayers(players === 1 ? 2 : 1);
+
+// Fingers can swipe: we remember where the swipe began...
+// Swiping with a finger moves the first snake.
+let start;
+canvas.addEventListener("pointerdown", e => start = [e.clientX, e.clientY]);
+// ...and see which way it went when the finger lifts.
+canvas.addEventListener("pointerup", e => {
+  if (!start) return;
+  const x = e.clientX - start[0], y = e.clientY - start[1];
+  // A tiny wobble does not count as a swipe.
+  if (Math.abs(x) + Math.abs(y) < 20) return;
+  turn(0, Math.abs(x) > Math.abs(y) ? (x > 0 ? "right" : "left") : (y > 0 ? "down" : "up"));
+});
+
+// Start the game with 1 player.
+setPlayers(1);
+</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kid-code-fake-ai",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "FAKE_AI=1",
+        "npm",
+        "run",
+        "start",
+        "--",
+        "--port",
+        "3123"
+      ],
+      "port": 3123
+    },
+    {
+      "name": "kid-code",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "start",
+        "--",
+        "--port",
+        "3125"
+      ],
+      "port": 3125
+    }
+  ]
+}

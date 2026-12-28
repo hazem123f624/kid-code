@@ -1,0 +1,552 @@
+<!doctype html>
+<html>
+<!-- The "head" holds facts about the page that you do not see on screen. -->
+<head>
+<meta charset="utf-8">
+<!-- This line says 3 friends can play online. -->
+<meta name="kidcode-players" content="3">
+<!-- The title is the name of the game. -->
+<title>3 Player Chess</title>
+<!-- "style" says how everything looks. This language is called CSS. -->
+<style>
+  /* "body" means the whole page. Everything is stacked in a column, in the middle. */
+  body { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 4px; background: #2b2250;
+         color: white; font-family: system-ui, sans-serif; text-align: center; }
+  /* The board is drawn with SVG: shapes that stay sharp at any size. */
+  /* How big the board is. */
+  svg { width: min(98vw, (100vh - 92px) * 1.15); }
+  /* Each square is a "polygon": a shape with corners. */
+  polygon { cursor: pointer; stroke: #2b2250; stroke-width: 0.4; }
+  /* Taps go straight through the pieces to the square underneath. */
+  circle, text { pointer-events: none; }
+  /* The message above the board. */
+  #status { font-size: 16px; font-weight: bold; min-height: 20px; }
+  /* The buttons under the board. */
+  .bar button { font: bold 13px system-ui; border: 0; border-radius: 20px; padding: 6px 10px;
+                margin: 0 2px; cursor: pointer; background: #ffd166; }
+</style>
+</head>
+<!-- Everything inside "body" is what you can see. -->
+<body>
+<!-- JavaScript writes whose turn it is here. -->
+<div id="status"></div>
+<!-- The empty board. "viewBox" sets up the measuring lines we draw with. -->
+<svg id="board" viewBox="-104 -90 208 180"></svg>
+<!-- A box for the buttons. -->
+<div class="bar" id="bar"></div>
+
+<!-- "script" holds the game's brain, written in JavaScript. This part knows the rules. -->
+<script id="rules">
+// HOW THIS GAME WORKS:
+// 1. Three small boards of 32 squares meet in the middle.
+// 2. A piece that walks over the middle arrives on another team's part.
+// 3. Teams take turns. Lose your king and your team is out.
+// 4. The last team left wins.
+// ============================================================
+// 🎨 CHANGE ME! Edit these, then press Run.
+// ============================================================
+// A list of the three teams. Each has a name and a color. Change them!
+const TEAMS = [
+  { name: "Red", color: "#e63946" },
+  { name: "Blue", color: "#1d6fd6" },
+  { name: "Green", color: "#23914a" },
+];
+// A table: which picture to draw for each letter.
+// k = king, q = queen, r = rook, b = bishop, n = knight, p = pawn.
+const PICTURES = { k: "♚\uFE0E", q: "♛\uFE0E", r: "♜\uFE0E", b: "♝\uFE0E", n: "♞\uFE0E", p: "♟\uFE0E" };
+// The two starting rows of every team. Change FRONT to "qqqqqqqq" to make all pawns queens!
+// The back row, from left to right.
+const BACK = "rnbqkbnr";
+const FRONT = "pppppppp";
+
+// ============================================================
+// The shape of the board
+// ============================================================
+// The board has three parts, one for each team. Each part has 8 columns (f)
+// and 4 rows (r). Row 0 is the team's home row. Row 3 touches the middle.
+// Every square gets one number from 0 to 95.
+// at() turns (part, column, row) into one square number.
+const at = (part, f, r) => part * 32 + r * 8 + f;
+// Which team's part is this square in?
+const partOf = sq => Math.floor(sq / 32);
+// Which row? "%" gives what is left over after dividing.
+const rowOf = sq => Math.floor(sq / 8) % 4;
+// Which column?
+const colOf = sq => sq % 8;
+
+// Walk one step. df moves sideways, dr moves toward the middle (+1) or home (-1).
+// The answer is a list, because a diagonal through the exact middle can go two ways.
+// Each answer is [new square, new df, new dr].
+function step(sq, df, dr) {
+  // Find the column and row after the step.
+  const part = partOf(sq), f = colOf(sq) + df, r = rowOf(sq) + dr;
+  // Off the side or behind the home row: there is nowhere to go.
+  if (f < 0 || f > 7 || r < 0) return [];
+  // Still in the same part: easy!
+  if (r < 4) return [[at(part, f, r), df, dr]];
+  // We are crossing the middle into another team's part of the board.
+  const x = colOf(sq) + 0.5 + df * 0.5;       // where on the middle line we cross
+  // An empty list. We add the neighbor parts we can reach.
+  const parts = [];
+  if (x <= 4) parts.push((part + 2) % 3);     // left half leads to one neighbor
+  if (x >= 4) parts.push((part + 1) % 3);     // right half leads to the other
+  // Over there everything is turned around, so the directions flip.
+  return parts.map(p => [at(p, 7 - f, 3), -df, -dr]);
+}
+
+// Straight directions: [sideways, toward the middle].
+const STRAIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+// Slanted directions.
+const DIAGONAL = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+// Walk a whole path of steps (the knight needs this).
+// walk() follows a list of steps one after another. It calls itself for the rest of the path.
+function walk(sq, path, flip = 1) {
+  // No steps left: we have arrived.
+  if (!path.length) return [sq];
+  // Take the first step of the path.
+  const [df, dr] = path[0];
+  // Then walk the rest. "flip" turns us around when we change parts.
+  return step(sq, df * flip, dr * flip).flatMap(([to]) =>
+    walk(to, path.slice(1), partOf(to) === partOf(sq) ? flip : -flip));
+}
+
+// A knight goes two steps one way and one step to the side.
+// Make the list of all the L shapes a knight can jump.
+const KNIGHT_PATHS = [];
+// Pick the long way...
+for (const long of STRAIGHT) {
+  // ...and the side step.
+  for (const side of STRAIGHT) {
+    if (long[0] * side[0] + long[1] * side[1] !== 0) continue;   // the side step must turn
+    // The side step can come first or last.
+    KNIGHT_PATHS.push([long, long, side], [side, long, long]);
+  }
+}
+
+// ============================================================
+// The rules
+// ============================================================
+// A piece is written as its letter and its team, like "q0" (a red queen).
+// newGame() sets up all three armies.
+function newGame() {
+  // 96 empty squares.
+  const board = Array(96).fill("");
+  // Once for each team...
+  for (let team = 0; team < 3; team++) {
+    // ...and once for each column.
+    for (let f = 0; f < 8; f++) {
+      // The back row.
+      board[at(team, f, 0)] = BACK[f] + team;
+      // The front row.
+      board[at(team, f, 1)] = FRONT[f] + team;
+    }
+  }
+  // Give back everything we need to remember about the game.
+  return {
+    board,
+    turn: 0,                          // 0 = Red, 1 = Blue, 2 = Green
+    rights: ["KQ", "KQ", "KQ"],       // castling moves still allowed
+    out: [false, false, false],       // teams that are out of the game
+    quiet: 0, over: false, news: "",
+  };
+}
+// The second letter of a piece says which team it belongs to.
+const teamOf = piece => Number(piece[1]);
+
+// The squares one piece can reach. "onlyAttacks" is used to check for danger.
+// reach() lists where one piece can go.
+function reach(s, from, onlyAttacks) {
+  // The board, the kind of piece, its team, and an empty collection.
+  const b = s.board, kind = b[from][0], team = teamOf(b[from]), found = new Set();
+  // Is there another team's piece on this square?
+  const enemy = sq => b[sq] && teamOf(b[sq]) !== team;
+  // Add a square if it is empty or has an enemy to capture.
+  const add = sq => { if (!b[sq] || enemy(sq)) found.add(sq); };
+
+  if (kind === "p") {
+    // Which way is forward for this pawn?
+    // Pawns march to the middle, then on toward another team's home row.
+    const dr = partOf(from) === team ? 1 : -1;
+    // Pawns capture on the slant.
+    for (const df of [-1, 1]) {
+      // Look left and right.
+      for (const [to] of step(from, df, dr)) if (onlyAttacks || enemy(to)) found.add(to);
+    }
+    // If we only want attacks, we are finished.
+    if (onlyAttacks) return [...found];
+    // One step forward.
+    for (const [one, , next] of step(from, 0, dr)) {
+      // Blocked? A pawn cannot capture straight ahead.
+      if (b[one]) continue;
+      // This step is allowed.
+      found.add(one);
+      // The first move can be two steps.
+      if (partOf(from) === team && rowOf(from) === 1) {
+        // Two steps, if both squares are empty.
+        for (const [two] of step(one, 0, next)) if (!b[two]) found.add(two);
+      }
+    }
+  // Knights jump, so nothing can block them.
+  } else if (kind === "n") {
+    // Try every L shape.
+    for (const path of KNIGHT_PATHS) walk(from, path).forEach(add);
+  // Rooks, bishops, queens and kings.
+  } else {
+    // Choose this piece's directions.
+    const dirs = kind === "r" ? STRAIGHT : kind === "b" ? DIAGONAL : STRAIGHT.concat(DIAGONAL);
+    // slide() keeps going in one direction.
+    const slide = (sq, df, dr) => {
+      // Take a step...
+      for (const [to, df2, dr2] of step(sq, df, dr)) {
+        // ...and write it down if allowed.
+        add(to);
+        if (!b[to] && kind !== "k") slide(to, df2, dr2);   // keep sliding while the way is clear
+      }
+    };
+    // Slide in every direction this piece likes.
+    for (const [df, dr] of dirs) slide(from, df, dr);
+  }
+  // Turn the collection into a list and give it back.
+  return [...found];
+}
+
+// Is any other team able to capture something on this square?
+// danger() asks: could another team capture on this square?
+const danger = (s, sq, team) =>
+  s.board.some((p, i) => p && teamOf(p) !== team && reach(s, i, true).includes(sq));
+
+// Check means your king is in danger.
+const inCheck = (s, team) => {
+  // Find the king.
+  const king = s.board.indexOf("k" + team);
+  // Is it under attack?
+  return king >= 0 && danger(s, king, team);
+};
+
+// Move a piece and get back the new position.
+// move() plays one move on a copy of the board.
+function move(s, m) {
+  // Copy the board and note what gets captured.
+  const board = s.board.slice(), team = s.turn, taken = board[m.to];
+  // Put the piece on its new square. A pawn may change into a new piece.
+  board[m.to] = m.promo ? m.promo + team : board[m.from];
+  // Empty the old square.
+  board[m.from] = "";
+  // When castling, the rook jumps over the king.
+  if (m.castle) { board[m.castle[1]] = board[m.castle[0]]; board[m.castle[0]] = ""; }
+  // Copy these lists too, so the old position stays as it was.
+  const rights = s.rights.slice(), out = s.out.slice();
+  // Moving a king or rook ends the right to castle with it.
+  // Check every team's starting squares.
+  for (let t = 0; t < 3; t++) {
+    // Did something leave or land there?
+    for (const sq of [m.from, m.to]) {
+      if (sq === at(t, 4, 0)) rights[t] = "";
+      if (sq === at(t, 7, 0)) rights[t] = rights[t].replace("K", "");
+      if (sq === at(t, 0, 0)) rights[t] = rights[t].replace("Q", "");
+    }
+  }
+  // The next position. "% 3" goes 0, 1, 2 and then back to 0.
+  const next = { board, turn: (team + 1) % 3, rights, out,
+                 quiet: taken ? 0 : s.quiet + 1, over: false, news: "" };
+  // A captured king ends that team's game.
+  if (taken && taken[0] === "k") remove(next, teamOf(taken));   // the king was caught!
+  // Give back the new position.
+  return next;
+}
+
+// A team leaves the game and its army goes home.
+// remove() takes a whole team off the board.
+function remove(s, team) {
+  // Mark the team as out.
+  s.out[team] = true;
+  // map() makes a new board without that team's pieces.
+  s.board = s.board.map(p => p && teamOf(p) === team ? "" : p);
+  // Tell everyone.
+  s.news = "👋 " + TEAMS[team].name + " is out! ";
+}
+
+// All the moves the current team is allowed to make.
+// legalMoves() lists every move the team may really make.
+function legalMoves(s) {
+  const team = s.turn, list = [];
+  // Look at every square.
+  s.board.forEach((p, from) => {
+    // Skip empty squares and other teams.
+    if (!p || teamOf(p) !== team) return;
+    // For each square this piece can reach...
+    for (const to of reach(s, from)) {
+      // A pawn that reaches another team's home row gets a promotion.
+      if (p[0] === "p" && partOf(to) !== team && rowOf(to) === 0) {
+        // ...offer the four pieces a pawn can turn into.
+        for (const promo of "qrbn") list.push({ from, to, promo });
+      } else list.push({ from, to });
+    }
+    // Castling: the king hops two squares toward a rook.
+    // Castling needs a king at home that is not in check.
+    if (p[0] === "k" && from === at(team, 4, 0) && !danger(s, from, team)) {
+      // Are these home row squares empty?
+      const clear = cols => cols.every(f => !s.board[at(team, f, 0)]);
+      // Are they safe?
+      const safe = cols => cols.every(f => !danger(s, at(team, f, 0), team));
+      // castle() writes a castling move on the list.
+      const castle = (rook, to, over) => list.push(
+        { from, to: at(team, to, 0), castle: [at(team, rook, 0), at(team, over, 0)] });
+      // The short side.
+      if (s.rights[team].includes("K") && s.board[at(team, 7, 0)] === "r" + team &&
+          clear([5, 6]) && safe([5, 6])) castle(7, 6, 5);
+      // The long side.
+      if (s.rights[team].includes("Q") && s.board[at(team, 0, 0)] === "r" + team &&
+          clear([1, 2, 3]) && safe([2, 3])) castle(0, 2, 3);
+    }
+  });
+  // Keep only the moves that leave your king safe.
+  return list.filter(m => !inCheck(move(s, m), team));   // your king must stay safe
+}
+
+// After a move: skip teams that are out, and spot checkmate, ties and winners.
+// settle() tidies up after a move.
+function settle(s) {
+  // Counts teams that could not move.
+  let stuck = 0;
+  // Keep going until someone can play or the game ends.
+  while (!s.over) {
+    // Which teams are still in?
+    const left = [0, 1, 2].filter(t => !s.out[t]);
+    // Only one left: that team wins!
+    if (left.length === 1) { s.over = true; s.news += "🏆 " + TEAMS[left[0]].name + " wins!"; break; }
+    // Are there only kings left?
+    const onlyKings = s.board.every(p => !p || p[0] === "k");
+    // Then nobody can win.
+    if (onlyKings || stuck >= 3 || s.quiet >= 150) { s.over = true; s.news += "🤝 It is a draw!"; break; }
+    // Skip a team that is out.
+    if (s.out[s.turn]) { s.turn = (s.turn + 1) % 3; continue; }
+    // This team can move, so we are done.
+    if (legalMoves(s).length) break;
+    // No moves and in check: checkmate.
+    if (inCheck(s, s.turn)) remove(s, s.turn);       // checkmate
+    // No moves but safe: miss a turn.
+    else { stuck++; s.news += TEAMS[s.turn].name + " cannot move. "; }
+    // On to the next team.
+    s.turn = (s.turn + 1) % 3;
+  }
+  // Give back the tidied position.
+  return s;
+}
+// play() means: move, then tidy up.
+const play = (s, m) => settle(move(s, m));
+
+// The robot likes to capture, stay safe and give check.
+// Points for each piece. The robot wants the big ones.
+const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 30 };
+// robotMove() tries every move and gives each one points.
+function robotMove(s) {
+  // Start with a very low score.
+  let best = null, bestScore = -Infinity;
+  // Go through the moves.
+  for (const m of legalMoves(s)) {
+    // Imagine the position after this move.
+    const after = move(s, m);
+    // A little luck, so games are different.
+    let score = Math.random() * 0.6;
+    // Points for capturing.
+    if (s.board[m.to]) score += VALUE[s.board[m.to][0]];
+    // Points for a promotion.
+    if (m.promo) score += VALUE[m.promo];
+    // Lose points for walking into danger.
+    if (danger(after, m.to, s.turn)) score -= VALUE[s.board[m.from][0]] * 0.9;
+    // Bonus for giving check.
+    if ([0, 1, 2].some(t => t !== s.turn && inCheck(after, t))) score += 0.5;
+    // Pawns like to march.
+    if (s.board[m.from][0] === "p") score += 0.2;
+    // Keep the best move found so far.
+    if (score > bestScore) { best = m; bestScore = score; }
+  }
+  // This is the robot's choice.
+  return best;
+}
+</script>
+
+<script>
+// ============================================================
+// Drawing the board
+// ============================================================
+// The board is a six sided shape. These are its corners and the middle of each side.
+// "script" again. This part draws the board and listens for taps.
+const CORNERS = [[-50, 87], [50, 87], [100, 0], [50, -87], [-50, -87], [-100, 0]];
+// The middle of each side is halfway between two corners.
+const MIDDLES = CORNERS.map((c, i) => [(c[0] + CORNERS[(i + 1) % 6][0]) / 2, (c[1] + CORNERS[(i + 1) % 6][1]) / 2]);
+// Online, the board turns so your own team is at the bottom.
+// To turn the board we rotate by a third of a circle for each seat.
+const TURN_BY = kidcode.online && kidcode.me < 3 ? kidcode.me * 2 * Math.PI / 3 : 0;
+
+// Where is the point at column f, row r of a team's part? (f is 0 to 8, r is 0 to 4)
+// Big letters like a, b and left are points: [across, down].
+function point(part, f, r) {
+  // The two corners of this team's side.
+  const a = CORNERS[part * 2], b = CORNERS[part * 2 + 1];
+  // The middles of the sides next to it.
+  const home = MIDDLES[part * 2], left = MIDDLES[(part * 2 + 5) % 6], right = MIDDLES[(part * 2 + 1) % 6];
+  // The center of the board.
+  const middle = [0, 0];
+  // Each part is made of two halves. Choose the half for this column.
+  const four = f <= 4 ? [a, home, middle, left] : [home, b, right, middle];
+  // u and v say how far across and up we are, from 0 to 1.
+  const u = (f <= 4 ? f : f - 4) / 4, v = r / 4;
+  // Blend the four corners to find the spot. This line finds "x"...
+  const x = (1 - u) * (1 - v) * four[0][0] + u * (1 - v) * four[1][0] + u * v * four[2][0] + (1 - u) * v * four[3][0];
+  // ...and this one finds "y".
+  const y = (1 - u) * (1 - v) * four[0][1] + u * (1 - v) * four[1][1] + u * v * four[2][1] + (1 - u) * v * four[3][1];
+  // Spin the point, so your team sits at the bottom.
+  return [x * Math.cos(TURN_BY) - y * Math.sin(TURN_BY), x * Math.sin(TURN_BY) + y * Math.cos(TURN_BY)];
+}
+
+// Find the parts of the page we will change.
+const svg = document.getElementById("board");
+// The message box.
+const status = document.getElementById("status");
+// The button box.
+const bar = document.getElementById("bar");
+// Which teams are played by the robot? Online, everyone starts as a person.
+// true means the robot plays that team.
+let robots = kidcode.online ? [false, false, false] : [false, true, true];
+// The position, the picked piece, and the robot's waiting clock.
+let game, picked = null, timer;
+
+// Make one SVG shape.
+// shape() draws one new shape on the board.
+function shape(name, settings) {
+  // Make the shape.
+  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+  // Give it its settings, like where it is and what color.
+  for (const key in settings) element.setAttribute(key, settings[key]);
+  // Put it on the board.
+  svg.appendChild(element);
+  // Hand it back so we can add to it.
+  return element;
+}
+
+// render() draws the whole board again.
+function render() {
+  // Wipe it clean.
+  svg.innerHTML = "";
+  // Is it your turn right now?
+  const mine = !game.over && !robots[game.turn] && (!kidcode.online || kidcode.me === game.turn);
+  // Where can the picked piece go?
+  const targets = picked === null ? [] : legalMoves(game).filter(m => m.from === picked).map(m => m.to);
+
+  // Draw all 96 squares.
+  for (let sq = 0; sq < 96; sq++) {
+    // Where is this square?
+    const part = partOf(sq), f = colOf(sq), r = rowOf(sq);
+    // Find its four corners.
+    const corners = [point(part, f, r), point(part, f + 1, r), point(part, f + 1, r + 1), point(part, f, r + 1)];
+    // Light and dark take turns.
+    let fill = (f + r) % 2 ? "#f3e9ff" : "#8f7ae5";
+    // The picked square is yellow.
+    if (sq === picked) fill = "#ffd166";
+    if (targets.includes(sq)) fill = "#2ec4b6";   // you can move here
+    // Draw the square and make it tappable.
+    shape("polygon", { points: corners.join(" "), fill }).onclick = () => tap(sq, mine);
+
+    // Draw the piece, if there is one.
+    const piece = game.board[sq];
+    // "continue" skips to the next square.
+    if (!piece) continue;
+    // The middle of the square is the average of its corners.
+    const x = (corners[0][0] + corners[1][0] + corners[2][0] + corners[3][0]) / 4;
+    const y = (corners[0][1] + corners[1][1] + corners[2][1] + corners[3][1]) / 4;
+    // A round badge in the team color.
+    shape("circle", { cx: x, cy: y, r: 5, fill: TEAMS[teamOf(piece)].color, stroke: "white", "stroke-width": 0.8 });
+    // The piece's picture on top.
+    shape("text", { x, y: y + 0.4, "font-size": 7.5, fill: "white", "text-anchor": "middle",
+                    "dominant-baseline": "middle" }).textContent = PICTURES[piece[0]];
+  }
+
+  // Write whose turn it is.
+  const team = TEAMS[game.turn];
+  const you = kidcode.online && kidcode.me === game.turn ? " (you!)" : "";
+  status.textContent = game.news + (game.over ? "" : (inCheck(game, game.turn) ? "⚠️ Check! " : "") + team.name + "'s turn" + you);
+  status.style.color = game.over ? "#ffd166" : "white";
+
+  // Make the buttons again.
+  bar.innerHTML = "";
+  // One button for each team, to switch between person and robot.
+  TEAMS.forEach((t, i) => {
+    const b = button(t.name + (robots[i] ? " 🤖" : " 🧒"), () => {
+      // Only the person who made the online room can add robots.
+      // Online, friends cannot change the robots.
+      if (kidcode.online && kidcode.me !== 0) return;
+      // "!" flips true to false and false to true.
+      robots[i] = !robots[i];
+      changed();
+    });
+    // A stripe in the team color.
+    b.style.borderBottom = "4px solid " + t.color;
+  });
+  // A button to start again.
+  button("🔄 New game", () => { game = newGame(); picked = null; changed(); });
+}
+
+// button() makes a button that runs "action" when clicked.
+function button(label, action) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = action;
+  bar.appendChild(b);
+  return b;
+}
+
+// Something changed: draw it, tell friends, and let a robot move if it is its turn.
+// changed() runs after anything happens.
+function changed() {
+  render();
+  kidcode.share({ game, robots });
+  wakeRobot();
+}
+
+// wakeRobot() lets the robot play if it is its turn.
+function wakeRobot() {
+  clearTimeout(timer);
+  // Online, only the room maker runs the robots, so they do not move twice.
+  if (game.over || !robots[game.turn] || (kidcode.online && kidcode.me !== 0)) return;
+  // Wait a moment so you can see what happens.
+  timer = setTimeout(() => { game = play(game, robotMove(game)); picked = null; changed(); }, 600);
+}
+
+// doMove() plays your move.
+function doMove(m) {
+  game = play(game, m);
+  picked = null;
+  changed();
+}
+
+// tap() decides what your tap means.
+function tap(sq, mine) {
+  if (!mine) return;   // wait for your turn
+  // Is this a square the picked piece can go to?
+  const found = legalMoves(game).filter(m => m.from === picked && m.to === sq);
+  // Exactly one way to move there: do it.
+  if (found.length === 1) return doMove(found[0]);
+  // More than one way means a pawn is being promoted.
+  if (found.length) {
+    // Ask which new piece you want.
+    bar.innerHTML = "Turn your pawn into: ";
+    found.forEach(m => button(PICTURES[m.promo], () => doMove(m)));
+    return;
+  }
+  // Otherwise pick up your own piece.
+  picked = game.board[sq] && teamOf(game.board[sq]) === game.turn ? sq : null;
+  render();
+}
+
+// Start the first game.
+game = newGame();
+render();
+// Online: show what your friends did.
+kidcode.onState(state => { game = state.game; robots = state.robots; picked = null; render(); wakeRobot(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-rounded, "Baloo 2", "Comic Neue", "Trebuchet MS", system-ui, sans-serif;
+}
+
+body {
+  @apply min-h-screen bg-violet-100 font-sans text-indigo-950;
+  background-image: radial-gradient(circle at 10% 0%, #ffe8a3 0, transparent 35%),
+    radial-gradient(circle at 95% 10%, #b9f3e4 0, transparent 35%);
+  background-repeat: no-repeat;
+}
+
+main {
+  @apply mx-auto flex max-w-7xl flex-col gap-3 p-3 sm:p-5;
+}
+
+.top {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+.top h1 {
+  @apply text-3xl font-black text-violet-700;
+}
+.top-links {
+  @apply flex flex-wrap gap-2;
+}
+/* A link that looks and feels like a button. */
+.pill {
+  @apply rounded-full bg-amber-300 px-4 py-2 text-sm font-bold whitespace-nowrap shadow-[0_3px_0_rgb(0_0_0/0.2)] transition-transform active:scale-95;
+}
+.about {
+  @apply max-w-3xl text-base leading-snug sm:text-lg;
+}
+
+button {
+  @apply cursor-pointer font-bold transition-transform active:scale-95 disabled:cursor-wait disabled:opacity-50;
+}
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 3px solid #f59e0b;
+  outline-offset: 2px;
+}
+
+.big {
+  @apply rounded-2xl bg-amber-300 px-5 py-3 text-lg shadow-[0_4px_0_rgb(0_0_0/0.2)];
+}
+.small {
+  @apply rounded-full bg-amber-300 px-3 py-1 text-sm text-indigo-950;
+}
+.go {
+  @apply bg-emerald-400;
+}
+.stop {
+  @apply bg-rose-300;
+}
+.pulse {
+  @apply animate-pulse ring-4 ring-emerald-200;
+}
+
+.prompt {
+  @apply flex flex-col gap-2 rounded-3xl bg-white p-4 shadow-lg;
+}
+.prompt label {
+  @apply text-xl font-black;
+}
+.prompt-row {
+  @apply flex flex-wrap gap-2;
+}
+.prompt input {
+  @apply min-w-0 flex-1 basis-64 rounded-2xl border-4 border-violet-300 px-4 py-3 text-lg;
+}
+.ideas {
+  @apply flex flex-wrap gap-2;
+}
+.chip {
+  @apply rounded-full bg-violet-100 px-3 py-1 text-sm text-violet-800;
+}
+.note {
+  @apply text-xs text-indigo-700;
+}
+
+.notice {
+  @apply rounded-2xl border-4 border-amber-300 bg-amber-50 px-4 py-3 text-lg font-bold;
+}
+
+.shelf {
+  @apply flex flex-col gap-2;
+}
+.shelf-row {
+  @apply flex flex-wrap items-center gap-2;
+}
+.card {
+  @apply flex items-center gap-2 rounded-2xl bg-white px-4 py-2 shadow;
+}
+.card span {
+  @apply text-2xl;
+}
+.join input {
+  @apply w-36 rounded-full border-2 border-violet-300 bg-white px-3 py-1 text-center font-bold tracking-widest uppercase;
+}
+.saved {
+  @apply flex overflow-hidden rounded-full bg-white text-sm shadow;
+}
+.saved button {
+  @apply px-3 py-1;
+}
+.saved button + button {
+  @apply border-l border-violet-200 px-2 text-rose-600;
+}
+
+.studio {
+  @apply grid gap-3 lg:grid-cols-2;
+}
+
+.window {
+  @apply flex h-[32rem] min-w-0 flex-col overflow-hidden rounded-3xl border-4 border-indigo-950 bg-slate-900 shadow-xl lg:h-[36rem];
+}
+/* On a narrow screen the game comes first. */
+.window:last-child {
+  @apply order-first lg:order-none;
+}
+.window-bar {
+  @apply flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 bg-indigo-950 px-3 py-1 text-white;
+}
+.window-bar h2 {
+  @apply font-black whitespace-nowrap;
+}
+/* Hidden on phones so the game buttons fit. */
+.dots {
+  @apply hidden gap-1.5 sm:flex;
+}
+.dots i {
+  @apply size-3 rounded-full bg-rose-400;
+}
+.dots i:nth-child(2) {
+  @apply bg-amber-300;
+}
+.dots i:nth-child(3) {
+  @apply bg-emerald-400;
+}
+/* The buttons wrap onto a second line when a phone is too narrow for them. */
+.window-actions {
+  @apply ml-auto flex flex-wrap justify-end gap-1.5 whitespace-nowrap;
+}
+.window-body {
+  @apply relative min-h-0 flex-1;
+}
+
+.empty {
+  @apply flex h-full items-center justify-center p-6 text-center text-lg text-violet-200;
+}
+.editor {
+  @apply h-full;
+}
+.editor .cm-editor {
+  height: 100%;
+  font-size: 13px;
+}
+
+.screen {
+  @apply relative flex h-full flex-col bg-slate-900;
+}
+.screen iframe {
+  @apply min-h-0 w-full flex-1 border-0 bg-white;
+}
+.screen > .empty {
+  @apply flex-1;
+}
+.room {
+  @apply flex items-center justify-between gap-2 bg-emerald-200 px-3 py-1 text-sm;
+}
+.room strong {
+  @apply text-xl tracking-widest;
+}
+.status {
+  @apply absolute inset-x-3 top-3 animate-pulse rounded-2xl bg-white/95 p-3 text-center text-lg font-black shadow-lg;
+}
+.oops {
+  @apply absolute inset-x-3 bottom-3 flex items-center justify-between gap-3 rounded-2xl border-4 border-rose-300 bg-white p-3 shadow-lg;
+}
+.oops small {
+  @apply break-all text-rose-700;
+}
+
+.page {
+  @apply mx-auto max-w-2xl rounded-3xl bg-white p-6 shadow-lg;
+}
+.page h1 {
+  @apply mb-2 text-2xl font-black;
+}
+.page h2 {
+  @apply mt-5 mb-1 text-lg font-black;
+}
+.page ul {
+  @apply list-disc pl-5;
+}
+.page a {
+  @apply text-violet-700 underline;
+}

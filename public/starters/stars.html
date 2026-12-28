@@ -1,0 +1,225 @@
+<!doctype html>
+<html>
+<!-- The "head" holds facts about the page that you do not see on screen. -->
+<head>
+<meta charset="utf-8">
+<!-- The title is the name of the game. -->
+<title>Catch the Stars</title>
+<!-- "style" says how everything looks. This language is called CSS. -->
+<style>
+  /* "body" means the whole page. Everything is stacked in a column, in the middle. */
+  body { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 6px; background: #14213d;
+         color: white; font-family: system-ui, sans-serif; text-align: center; touch-action: none; }
+  /* The canvas is the drawing board where stars fall. */
+  canvas { width: min(94vw, (100vh - 90px) * 0.8); border-radius: 14px; cursor: pointer; }
+  /* The score words. */
+  #info { font-size: 17px; font-weight: bold; }
+  /* The yellow button. */
+  button { font: bold 14px system-ui; border: 0; border-radius: 20px; padding: 6px 14px;
+           background: #ffd166; cursor: pointer; }
+</style>
+</head>
+<body>
+<!-- The score is written in here. -->
+<div id="info"></div>
+<!-- A canvas is a drawing board: 400 dots wide and 500 dots tall. -->
+<canvas id="game" width="400" height="500"></canvas>
+<!-- Press to switch between 1 and 2 players. -->
+<button id="players"></button>
+
+<!-- "script" is where the game's brain lives. This language is called JavaScript. -->
+<script>
+// HOW THIS GAME WORKS:
+// 1. Stars and clouds appear at the top and slide down.
+// 2. You slide your basket left and right to catch them.
+// 3. Many times each second we move everything a little and paint a new picture, like a cartoon.
+// ============================================================
+// 🎨 CHANGE ME! Try other pictures, then press Run.
+// ============================================================
+// A list of the two baskets. Try "🐸" or "🛒"!
+const CATCHERS = ["🧺", "🪣"];   // player 1 and player 2
+// The good thing. Try "🍎" or "🍩"!
+const GOOD = "⭐";                // catch these
+// The thing to dodge.
+const BAD = "🌧️";                // do not catch these
+// A color code for the sky.
+const SKY = "#1d3461";           // the color of the sky
+// Try 1 for slow or 5 for very fast.
+const FALL = 2;                  // how fast things fall
+
+// ============================================================
+// The game
+// ============================================================
+// Find the drawing board on the page.
+const canvas = document.getElementById("game");
+// The "pen" is the tool that paints on it.
+const pen = canvas.getContext("2d");
+// The box for the score.
+const info = document.getElementById("info");
+// Variables can change: players, baskets, falling things, lives (hearts), and more.
+let players = 1, catchers, things = [], lives = 3, playing = false, wait = 0, best = 0;
+
+// newCatchers() puts the baskets in their starting places.
+function newCatchers() {
+  // "x" is how far from the left side. Each basket has its own score.
+  catchers = (players === 2 ? [110, 290] : [200]).map(x => ({ x, score: 0, held: 0 }));
+}
+
+// restart() begins a new game.
+function restart() {
+  newCatchers();
+  things = [];
+  // You start with 3 hearts.
+  lives = 3;
+  wait = 0;
+  // Now things may start to fall.
+  playing = true;
+}
+
+// Make a new star, or sometimes a rain cloud.
+// drop() makes one new thing at the top of the sky.
+function drop() {
+  // Math.random() is a surprise number from 0 to 1. One time in four it is a cloud.
+  const bad = Math.random() < 0.25;
+  // Add up everyone's points.
+  const total = catchers.reduce((n, c) => n + c.score, 0);
+  // push() adds it to the list. The more points you have, the faster it falls.
+  things.push({ x: 30 + Math.random() * 340, y: -20, bad,
+                speed: FALL + Math.random() + total * 0.06 });
+}
+
+// keepInside() stops a basket from sliding off the screen.
+const keepInside = x => Math.max(35, Math.min(365, x));
+
+// Move everything a tiny bit. This happens many times every second.
+// update() moves the game forward one tiny step.
+function update() {
+  // When the game is stopped, do nothing.
+  if (!playing) return;
+  // Move the baskets whose arrow keys are held down.
+  for (const c of catchers) c.x = keepInside(c.x + c.held * 7);
+  // "--wait" counts down. At zero, drop something new and start counting again.
+  if (--wait <= 0) { drop(); wait = Math.max(25, 60 - catchers[0].score); }
+  // Look at each falling thing.
+  for (const t of things) {
+    // Move it down.
+    t.y += t.speed;
+    // Is it at basket height, and is a basket close enough to catch it?
+    const catcher = t.y > 440 && t.y < 470 && catchers.find(c => Math.abs(t.x - c.x) < 45);
+    if (catcher) {
+      // Mark it to be removed.
+      t.done = true;
+      // A cloud costs a heart. A star gives a point.
+      if (t.bad) lives--; else catcher.score++;
+    // It fell past the bottom, so remove it too.
+    } else if (t.y > 520) {
+      t.done = true;
+    }
+  }
+  // filter() keeps only the things that are still falling.
+  things = things.filter(t => !t.done);
+  // No hearts left means the game is over.
+  if (lives <= 0) { playing = false; best = Math.max(best, ...catchers.map(c => c.score)); }
+}
+
+// Paint the sky, the falling things and the baskets.
+// draw() paints one picture of the game.
+function draw() {
+  // Paint the sky first. It covers up the last picture.
+  pen.fillStyle = SKY;
+  pen.fillRect(0, 0, 400, 500);
+  pen.fillStyle = "#3a7d44";          // the grass
+  pen.fillRect(0, 480, 400, 20);
+  // These two lines make text sit exactly in the middle of its spot.
+  pen.textAlign = "center";
+  pen.textBaseline = "middle";
+  // Draw each falling thing.
+  pen.font = "34px sans-serif";
+  for (const t of things) pen.fillText(t.bad ? BAD : GOOD, t.x, t.y);
+  // Draw the baskets near the bottom.
+  pen.font = "56px sans-serif";
+  catchers.forEach((c, n) => pen.fillText(CATCHERS[n], c.x, 455));
+  // When the game is not running, show the welcome words.
+  if (!playing) {
+    pen.fillStyle = "white";
+    pen.font = "bold 26px sans-serif";
+    pen.fillText(lives === 0 ? "Great catching!" : "Catch the " + GOOD + "!", 200, 190);
+    pen.font = "18px sans-serif";
+    pen.fillText("Do not catch the " + BAD, 200, 230);
+    pen.fillText("Tap or press Space to play", 200, 260);
+    if (players === 2) pen.fillText("Player 1: arrows. Player 2: A and D", 200, 290);
+  }
+  // Make the score line. map() turns each basket into words and join() glues them together.
+  const scores = catchers.map((c, n) => CATCHERS[n] + " " + c.score).join("   ");
+  info.textContent = scores + "   " + "❤️".repeat(Math.max(0, lives)) + "   🏆 " + best;
+}
+
+// Update, draw, and ask the computer to call us again for the next picture.
+// loop() keeps the game alive.
+function loop() {
+  // Move...
+  update();
+  // ...paint...
+  draw();
+  // ...and ask to be called again, about 60 times a second.
+  requestAnimationFrame(loop);
+}
+
+// A finger or mouse moves the nearest basket.
+// follow() moves a basket to your finger or mouse.
+function follow(e) {
+  // Where is the canvas on the screen?
+  const box = canvas.getBoundingClientRect();
+  // Turn the finger's spot into canvas dots.
+  const x = (e.clientX - box.left) / box.width * 400;
+  // reduce() compares the baskets and picks the closest one.
+  const near = catchers.reduce((a, b) => Math.abs(a.x - x) <= Math.abs(b.x - x) ? a : b);
+  near.x = keepInside(x);
+}
+// Run follow() when the pointer moves.
+canvas.addEventListener("pointermove", follow);
+// A tap also starts the game.
+canvas.addEventListener("pointerdown", e => { if (!playing) restart(); follow(e); });
+
+// Keys: [which player, which direction]
+// Each key says which basket to move and which way: -1 is left, 1 is right.
+const KEYS = { ArrowLeft: [0, -1], ArrowRight: [0, 1], a: [1, -1], d: [1, 1] };
+// press() notes that a key went down or came back up.
+function press(e, down) {
+  // Look up the key.
+  const key = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (!key) return;
+  e.preventDefault();
+  const catcher = catchers[players === 2 ? key[0] : 0];
+  // While held is -1 or 1, update() keeps sliding the basket.
+  catcher.held = down ? key[1] : 0;
+}
+// When a key goes down...
+addEventListener("keydown", e => {
+  if (e.key === " ") { e.preventDefault(); if (!playing) restart(); }
+  press(e, true);
+});
+// ...and when you let go.
+addEventListener("keyup", e => press(e, false));
+
+// The button that changes how many people play.
+const toggle = document.getElementById("players");
+// setPlayers() switches between 1 and 2 players and resets.
+function setPlayers(n) {
+  players = n;
+  toggle.textContent = n === 2 ? "👫 2 players" : "🧒 1 player";
+  playing = false;
+  things = [];
+  lives = 3;
+  newCatchers();
+}
+// Each click swaps 1 and 2. blur() lets the Space key work again.
+toggle.onclick = () => { setPlayers(players === 1 ? 2 : 1); toggle.blur(); };
+
+// Set up for 1 player, then start the never-ending loop.
+setPlayers(1);
+loop();
+</script>
+</body>
+</html>
